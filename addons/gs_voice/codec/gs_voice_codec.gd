@@ -90,6 +90,12 @@ static func known_ids() -> PackedStringArray:
 	return out
 
 
+## Forgets every registered codec; the built-ins register again on the next lookup. For a process about to quit: the
+## registry holds instances of this class's own subclasses, a script cycle Godot never frees, so without it every
+## script the codecs reach is reported "still in use at exit".
+static func clear_registry() -> void:
+	_registry.clear()
+
 static func _ensure_builtins() -> void:
 	if _registry.has(&"pcm16"):
 		return
