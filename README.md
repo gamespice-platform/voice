@@ -4,13 +4,22 @@ Voice chat for Godot 4: microphone capture with push-to-talk or voice activation
 
 A GameSpice addon under the MIT licence, built with Claude Code, with a headless suite in `examples/voice_selftest.tscn`. The games in [Zee's Games](https://zeesgames.com) are built on GameSpice addons and run on live servers, so voice routing here has carried real matches. Bug reports go to the [issue tracker](https://github.com/gamespice-platform/voice/issues).
 
-## Install
+## What it does
+
+STATE
+
+## Install / Getting started
 
 1. Get [Godot 4.7](https://godotengine.org/download).
 2. Either use [GameSpice Bootstrap](https://github.com/gamespice-platform/bootstrap), which clones every project and links the addons, or copy `addons/gs_voice/` and [GameSpice Core](https://github.com/gamespice-platform/core)'s `addons/gs_core/` into your project and enable gs-voice in *Project > Project Settings > Plugins*.
 3. Set `audio/driver/enable_input=true` in your project settings.
 
 GameSpice Core is the only dependency. [GameSpice Moderation](https://github.com/gamespice-platform/moderation) and [GameSpice Server](https://github.com/gamespice-platform/server) work with it and neither is imported.
+
+```bash
+git clone https://github.com/gamespice-platform/voice
+cp -r voice/addons/gs_voice your-project/addons/   # then enable the plugin; copy gs_core too
+```
 
 ## What you get
 
@@ -71,6 +80,11 @@ GameSpice Core is the only dependency. [GameSpice Moderation](https://github.com
 ## Testing
 
 Link GameSpice Core into `addons/`, import the project once, then run `examples/voice_selftest.tscn` headless with Godot. `tools/voice_device_probe.sh` tests a real audio device under Xvfb, and `tools/web_voice_check.mjs` runs a real browser with a fake microphone.
+
+## Documentation
+
+- [`docs/design.md`](docs/design.md): Design.
+- [`docs/history.md`](docs/history.md): History.
 
 ## Used by
 
