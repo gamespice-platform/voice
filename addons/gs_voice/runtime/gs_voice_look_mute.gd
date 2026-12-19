@@ -7,6 +7,8 @@ extends Node
 ## The first tap acts at once and the second reverts the gag and toggles the mute, so no gag waits out the window. Client-local; the cvars ([constant CVAR_GAG_ALLOWED], [constant CVAR_MUTE_ALLOWED], [constant CVAR_GAG_DEFAULT]) only gate it. The host supplies [member target_fn]; [method pick_by_angle] is a ready answer.
 
 const CHANNEL := "voice.look_mute"
+## The registry name a scoreboard's row menu (GameSpice Menu) looks this node up by: it calls [method set_gag], [method is_gagged], [method set_muted] and [method is_muted] with a peer id, so gag and mute from a list and by looking are one state.
+const SERVICE := &"gs_voice_look_mute"
 
 const CVAR_GAG_ALLOWED := "sv_voice_gag_allowed"
 const CVAR_MUTE_ALLOWED := "sv_voice_mute_allowed"
@@ -49,12 +51,25 @@ var _last_target: int = 0
 var _last_tap_ms: int = -100000
 var _last_tap_gagged_it: bool = false
 var _armed: bool = false
+var _registered: bool = false
+
+## Register under [constant SERVICE] on entering the tree.
+@export var register_service: bool = true
 
 
 func _ready() -> void:
 	if Engine.is_editor_hint():
 		return
 	ensure_actions()
+	if register_service:
+		GSRegistry.register(SERVICE, self)
+		_registered = true
+
+
+func _exit_tree() -> void:
+	if _registered:
+		GSRegistry.unregister_instance(SERVICE, self)
+		_registered = false
 
 
 ## Creates the two actions on G and H if nothing has; a key table that bound them first wins.

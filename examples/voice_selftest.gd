@@ -4,7 +4,7 @@ extends "res://examples/voice_selftest_mid.gd"
 ##
 ## Run: godot --headless --path . res://examples/voice_selftest.tscn. [GSVoiceSourceBuffer] and [GSVoiceSinkBuffer] stand in for the devices, so the gate, codec, wire, router and jitter buffer run the code a player runs. The device layer is the gap (last section).
 
-const CHECKS := 193
+const CHECKS := 196
 
 
 
@@ -519,6 +519,8 @@ func _test_look_mute() -> void:
 	look.set_gag(8, false)
 	_check(not manager.is_gagged(8), "un-gag restores them")
 
+	_check_look_mute_service(look, manager)
+
 	# Separate keys: the gag key never mutes, the mute key never gags.
 	look.separate_keys = true
 	target[0] = 20
@@ -566,6 +568,17 @@ func _test_look_mute() -> void:
 	look.queue_free()
 	manager.queue_free()
 	_done()
+
+
+func _check_look_mute_service(look: GSVoiceLookMute, manager: GSVoiceManager) -> void:
+	# The scoreboard row menu reaches the same state through the registry.
+	var svc := GSRegistry.get_service(GSVoiceLookMute.SERVICE)
+	_check(svc == look, "registered as gs_voice_look_mute")
+	svc.call(&"set_gag", 31, true)
+	_check(manager.is_gagged(31) and svc.call(&"is_gagged", 31), "the service gags through the manager")
+	svc.call(&"set_muted", 31, true)
+	_check(look.is_muted(31) and svc.call(&"is_muted", 31), "the service mutes through the same state")
+
 
 
 ## The honest gap: everything above runs with no audio device in the process.
