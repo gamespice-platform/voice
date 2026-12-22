@@ -400,7 +400,7 @@ func _test_proximity_two_clients() -> void:
 	var frame: PackedByteArray = first_frame[0]
 	var _r := router.relay(talker_id, frame)
 	_check(got.size() == 1 and absf(got[0] - 0.263) < 0.02, "30 m gets 0.263 (%s)" % str(got))
-	_check(router.set_cvar("sv_voice_proximity_range", "100"), "sv_voice_proximity_range applies")
+	_check(router.set_cvar("sv_voice_proximity_range", "900") and router.proximity_range == 900.0 and router.set_cvar("sv_voice_proximity_range", "100"), "sv_voice_proximity_range applies, 900 (a 2D game's pixels) included")
 	_check(router.set_cvar("sv_voice_proximity_min", "10"), "sv_voice_proximity_min applies")
 	_check(router.set_cvar("sv_voice_proximity_falloff", "2"), "sv_voice_proximity_falloff applies")
 	got.clear()

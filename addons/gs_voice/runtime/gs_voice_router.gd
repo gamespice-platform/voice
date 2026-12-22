@@ -38,6 +38,8 @@ const MODES: Array[int] = [-1, Channel.ALL, Channel.TEAM, Channel.PROXIMITY]
 ## Proximity cvars. Range in metres; minimum distance is the full-volume radius; falloff is a [enum GSVoiceProximity.Falloff];
 ## occlusion quiets a wall ([member occlusion_gain]); the bypasses exempt team or global channels (needs [member honour_packet_channel]).
 const CVAR_PROX_RANGE := "sv_voice_proximity_range"
+## Not a limit on taste: a 2D game measures distance in pixels, where 900 is one screen.
+const MAX_DISTANCE := 1_000_000.0
 const CVAR_PROX_MIN := "sv_voice_proximity_min"
 const CVAR_PROX_FALLOFF := "sv_voice_proximity_falloff"
 const CVAR_PROX_OCCLUSION := "sv_voice_proximity_occlusion"
@@ -431,12 +433,12 @@ func cvar_specs() -> Array[Dictionary]:
 		{
 			"name": CVAR_PROX_RANGE, "value": str(proximity_range),
 			"description": "Proximity voice: metres a voice carries",
-			"min": 1.0, "max": 500.0,
+			"min": 1.0, "max": MAX_DISTANCE,
 		},
 		{
 			"name": CVAR_PROX_MIN, "value": str(proximity_min_distance),
 			"description": "Proximity voice: metres inside which a voice is at full volume",
-			"min": 0.0, "max": 100.0,
+			"min": 0.0, "max": MAX_DISTANCE,
 		},
 		{
 			"name": CVAR_PROX_FALLOFF, "value": str(int(proximity_falloff)),
@@ -523,10 +525,10 @@ func set_cvar(cvar_name: String, value: String) -> bool:
 	var number := text.to_float()
 	match cvar_name:
 		CVAR_PROX_RANGE:
-			proximity_range = clampf(number, 1.0, 500.0)
+			proximity_range = clampf(number, 1.0, MAX_DISTANCE)
 			return true
 		CVAR_PROX_MIN:
-			proximity_min_distance = clampf(number, 0.0, 100.0)
+			proximity_min_distance = clampf(number, 0.0, MAX_DISTANCE)
 			return true
 		CVAR_PROX_FALLOFF:
 			proximity_falloff = clampi(roundi(number), 0, 2) as GSVoiceProximity.Falloff
