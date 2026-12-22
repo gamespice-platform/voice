@@ -29,6 +29,8 @@ const SCALE := 32767.0
 ## Encoder state, carried between frames so the predictor tracks the signal.
 var _predictor: int = 0
 var _index: int = 0
+## The Rust loops, which own the state above when they run, null without GameSpice Sim. See [GSVoiceNative].
+var _native: RefCounted = GSVoiceNative.make()
 
 
 func id() -> StringName:
@@ -42,6 +44,8 @@ func is_stateful() -> bool:
 func reset() -> void:
 	_predictor = 0
 	_index = 0
+	if _native != null:
+		_native.call(&"reset")  # perf-lint: allow dynamic_call optional native class, once a talk spurt
 
 
 func duplicate_codec() -> GSVoiceCodec:
@@ -57,6 +61,9 @@ func bytes_for(sample_count: int) -> int:
 
 
 func encode(samples: PackedFloat32Array) -> PackedByteArray:
+	if _native != null:
+		return _native.call(&"adpcm_encode", samples)  # perf-lint: allow dynamic_call optional native class, one call a frame
+
 	var out := PackedByteArray()
 	out.resize(bytes_for(samples.size()))
 
@@ -119,6 +126,9 @@ func encode(samples: PackedFloat32Array) -> PackedByteArray:
 
 
 func decode(bytes: PackedByteArray, sample_count: int) -> PackedFloat32Array:
+	if _native != null:
+		return _native.call(&"adpcm_decode", bytes, sample_count)  # perf-lint: allow dynamic_call optional native class, one call a frame
+
 	var out := PackedFloat32Array()
 	out.resize(sample_count)
 

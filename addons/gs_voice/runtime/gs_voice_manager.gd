@@ -129,6 +129,8 @@ var _registered_name: StringName = &""
 ## speaker -> {jitter: GSVoiceJitter, sink: GSVoiceSink, speaking: bool, quiet_ms: float}
 var _speakers: Dictionary = {}
 var _accumulated_ms: float = 0.0
+## The Rust loops, null without GameSpice Sim. See [GSVoiceNative].
+var _native: RefCounted = GSVoiceNative.make()
 ## Channel outgoing speech is sent on.
 var channel: int = GSVoiceRouter.Channel.ALL
 
@@ -611,6 +613,12 @@ func _ensure_speaker(speaker: int, codec_id: StringName) -> Dictionary:
 	return _speakers[speaker]
 
 
+func _loud(frame: PackedFloat32Array, gain: float) -> PackedFloat32Array:
+	if _native != null:
+		return _native.call(&"scaled", frame, gain)  # perf-lint: allow dynamic_call optional native class, one call a frame
+	return _scaled(frame, gain)
+
+
 static func _scaled(frame: PackedFloat32Array, gain: float) -> PackedFloat32Array:
 	var out := frame.duplicate()
 	for i in range(out.size()):
@@ -678,7 +686,7 @@ func _pump_playback(delta: float) -> void:
 				speaker_changed.emit(speaker, true)
 
 			sink.write_frame(frame if is_equal_approx(float(entry.get("gain", 1.0)), 1.0) \
-				else _scaled(frame, float(entry["gain"])))
+				else _loud(frame, float(entry["gain"])))
 
 	# A client that stalled for a second should not then play a second of audio as fast
 	# as it can. Anything beyond the guard is time nobody gets back.

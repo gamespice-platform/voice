@@ -9,12 +9,18 @@ extends GSVoiceCodec
 ## Full scale. 32767 rather than 32768 so +1.0 and -1.0 are symmetric and neither wraps.
 const SCALE := 32767.0
 
+## The Rust loops, null without GameSpice Sim. See [GSVoiceNative].
+var _native: RefCounted = GSVoiceNative.make()
+
 
 func id() -> StringName:
 	return &"pcm16"
 
 
 func encode(samples: PackedFloat32Array) -> PackedByteArray:
+	if _native != null:
+		return _native.call(&"pcm_encode", samples)  # perf-lint: allow dynamic_call optional native class, one call a frame
+
 	var out := PackedByteArray()
 	out.resize(samples.size() * 2)
 
@@ -29,6 +35,9 @@ func encode(samples: PackedFloat32Array) -> PackedByteArray:
 
 
 func decode(bytes: PackedByteArray, sample_count: int) -> PackedFloat32Array:
+	if _native != null:
+		return _native.call(&"pcm_decode", bytes, sample_count)  # perf-lint: allow dynamic_call optional native class, one call a frame
+
 	var out := PackedFloat32Array()
 	var available: int = mini(sample_count, bytes.size() / 2)
 	out.resize(sample_count)

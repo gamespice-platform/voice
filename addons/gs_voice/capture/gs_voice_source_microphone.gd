@@ -26,6 +26,8 @@ var _mix_rate: int = 44100
 var _running: bool = false
 ## Resampled samples not yet handed out as a whole frame.
 var _spill: PackedFloat32Array = PackedFloat32Array()
+## The Rust loops, null without GameSpice Sim. See [GSVoiceNative].
+var _native: RefCounted = GSVoiceNative.make()
 
 ## Where the player node is parented. The source does not own a tree position.
 var host: Node = null
@@ -184,6 +186,8 @@ func read_frame(sample_count: int) -> PackedFloat32Array:
 	_spill = _spill.slice(sample_count)
 
 	if not is_equal_approx(gain, 1.0):
+		if _native != null:
+			return _native.call(&"gained", out, gain)  # perf-lint: allow dynamic_call optional native class, one call a frame
 		for i in range(out.size()):
 			# Clamped here rather than at the codec, so a gain a player set too high is
 			# audible distortion on their own level meter instead of a surprise at the
@@ -201,6 +205,11 @@ func _drain() -> void:
 
 	var frames := _capture.get_buffer(available)
 	if frames.is_empty():
+		return
+
+	if _native != null:
+		var wire: PackedFloat32Array = _native.call(&"captured", frames, _mix_rate, sample_rate)  # perf-lint: allow dynamic_call optional native class, one call a frame
+		_spill.append_array(wire)
 		return
 
 	_spill.append_array(

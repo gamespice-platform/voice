@@ -38,6 +38,8 @@ var _playing: bool = false
 var _last_frame: PackedFloat32Array = PackedFloat32Array()
 ## Highest sequence seen, for reorder counting.
 var _highest: int = -1
+## The Rust loops, null without GameSpice Sim. See [GSVoiceNative].
+var _native: RefCounted = GSVoiceNative.make()
 
 
 func _init(p_frame_samples: int = 480, p_codec: GSVoiceCodec = null) -> void:
@@ -151,6 +153,11 @@ func pop() -> PackedFloat32Array:
 ##
 ## The previous frame faded out: silence is a step edge that clicks, repeating it buzzes.
 func _conceal() -> PackedFloat32Array:
+	if _native != null:
+		# Silence replaces a short last frame here too, and fading silence is silence.
+		_last_frame = _native.call(&"conceal", _last_frame, frame_samples)  # perf-lint: allow dynamic_call optional native class, one call a frame
+		return _last_frame
+
 	var out := PackedFloat32Array()
 	out.resize(frame_samples)
 

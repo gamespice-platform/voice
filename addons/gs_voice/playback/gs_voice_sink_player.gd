@@ -31,6 +31,8 @@ var host: Node = null
 var _player: Node = null
 var _playback: AudioStreamGeneratorPlayback = null
 var _running: bool = false
+## The Rust loops, null without GameSpice Sim. See [GSVoiceNative].
+var _native: RefCounted = GSVoiceNative.make()
 
 
 func _init(p_host: Node = null, p_sample_rate: int = 24000) -> void:
@@ -120,6 +122,11 @@ func write_frame(frame: PackedFloat32Array) -> void:
 	# nothing, so a caller that skipped this would lose audio at exactly the moment the
 	# machine is busiest, which is when it is hardest to notice.
 	if _playback.get_frames_available() < frame.size():
+		return
+
+	if _native != null:
+		var mixed: PackedVector2Array = _native.call(&"stereo", frame, gain)  # perf-lint: allow dynamic_call optional native class, one call a frame
+		_playback.push_buffer(mixed)
 		return
 
 	var out := PackedVector2Array()
