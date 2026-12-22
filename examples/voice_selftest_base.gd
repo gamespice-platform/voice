@@ -179,7 +179,7 @@ func _test_native_matches_script() -> void:
 			native_bytes == _coded(codec_id, frames, false),
 			"%s encodes and decodes the same, whole and cut short" % codec_id
 		)
-	_check(_lost_frames(true) == _lost_frames(false), "two lost frames in a row fade the same")
+	_check(_lost_frames(true) == _lost_frames(false) and (ClassDB.class_exists(&"GSSimVoice") or OS.has_environment("CI")), "two lost frames in a row fade the same")
 
 	var native := GSVoiceNative.make()
 	if native != null:
