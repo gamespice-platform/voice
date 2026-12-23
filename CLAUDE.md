@@ -25,7 +25,7 @@ Read the family [CLAUDE.md](../../CLAUDE.md) first; this file is only what is sp
 | `runtime/gs_voice_proximity.gd`, `runtime/gs_voice_look_mute.gd` | `GSVoiceProximity`: falloff curves and a ray occluder; `GSVoiceLookMute`: look at a player, tap gags, double-tap mutes, rebindable (`voice_gag`, `voice_mute`) |
 | `runtime/gs_voice_manager.gd` | `GSVoiceManager`: the client side; `start_capture()`, playback, `local_mutes` |
 | `gs_voice_config.gd` | `GSVoiceConfig`: sample rate, frame length, codec, `format_fingerprint()`, `frame_samples()` |
-| `examples/voice_selftest.tscn` | the suite, no audio device needed |
+| `examples/voice_selftest.tscn` | the suite, no audio device needed. Its native comparison checks fail without a gs-sim build that has `GSSimVoice` (`addons/gs_sim`, a gitignored link); until a gs-sim release carries it, run with `HV_NATIVES=main hv . scene ...` |
 | `examples/voice_device_probe.tscn`, `tools/voice_device_probe.sh` | the capture bus and the player sink on a real device, under Xvfb |
 | `examples/web_voice_probe.tscn`, `examples/web_voice_server.gd`, `tools/web_voice_check.mjs` | voice in a real browser: export, fake microphone, Playwright |
 
