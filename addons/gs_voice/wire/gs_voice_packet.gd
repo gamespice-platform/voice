@@ -71,7 +71,7 @@ func to_bytes() -> PackedByteArray:
 	var extended := index < 0
 
 	var name_bytes := String(codec_id).to_utf8_buffer() if extended else PackedByteArray()
-	out.resize(HEADER_BYTES + (1 + name_bytes.size() if extended else 0) + payload.size())
+	out.resize(HEADER_BYTES)
 
 	out.encode_u8(OFFSET_VERSION, VERSION)
 	out.encode_u8(OFFSET_FLAGS, (FLAG_START if starts_talk_spurt else 0) | gain_bits(gain))
@@ -83,17 +83,10 @@ func to_bytes() -> PackedByteArray:
 	out.encode_u8(OFFSET_CHANNEL, channel & 0xFF)
 	out.encode_u8(OFFSET_CODEC, CODEC_EXTENDED if extended else index)
 
-	var at := HEADER_BYTES
-
 	if extended:
-		out.encode_u8(at, name_bytes.size())
-		at += 1
-		for i in range(name_bytes.size()):
-			out.encode_u8(at + i, name_bytes[i])
-		at += name_bytes.size()
-
-	for i in range(payload.size()):
-		out.encode_u8(at + i, payload[i])
+		out.append(name_bytes.size())
+		out.append_array(name_bytes)
+	out.append_array(payload)
 
 	return out
 

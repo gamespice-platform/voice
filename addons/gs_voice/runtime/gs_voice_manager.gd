@@ -128,9 +128,9 @@ var _playback_root: Node = null
 var _registered_name: StringName = &""
 ## speaker -> {jitter: GSVoiceJitter, sink: GSVoiceSink, speaking: bool, quiet_ms: float}
 var _speakers: Dictionary = {}
-var _accumulated_ms: float = 0.0
+## GameSpice Sim's [code]GSSimVoicePlayback[/code], null without the library.
+var _playback: RefCounted = ClassDB.instantiate(&"GSSimVoicePlayback") if ClassDB.class_exists(&"GSSimVoicePlayback") else null
 ## The Rust loops, null without GameSpice Sim. See [GSVoiceNative].
-var _native: RefCounted = GSVoiceNative.make()
 ## Channel outgoing speech is sent on.
 var channel: int = GSVoiceRouter.Channel.ALL
 
@@ -607,16 +607,11 @@ func _ensure_speaker(speaker: int, codec_id: StringName) -> Dictionary:
 		return {}
 
 	_speakers[speaker] = {
-		"jitter": jitter, "sink": sink, "speaking": false, "quiet_ms": 0.0
+		"jitter": jitter, "sink": sink, "speaking": false, "quiet_ms": 0.0,
+		"buffer": jitter.native, "placed": sink is GSVoiceSinkPlayer,
 	}
 
 	return _speakers[speaker]
-
-
-func _loud(frame: PackedFloat32Array, gain: float) -> PackedFloat32Array:
-	if _native == null:
-		return frame
-	return _native.call(&"scaled", frame, gain)  # perf-lint: allow dynamic_call optional native class, one call a frame
 
 
 func _destroy_speaker(speaker: int) -> void:
@@ -636,55 +631,12 @@ func _destroy_speaker(speaker: int) -> void:
 ##
 ## Driven by an accumulator, not the frame rate: a 144 Hz client would drain a 50 frames-a-second stream three times too fast and stutter.
 func _pump_playback(delta: float) -> void:
-	if _speakers.is_empty():
+	if _playback == null or _speakers.is_empty():
 		return
 
-	if positional_playback and speaker_position_fn.is_valid():
-		for key in _speakers.keys():
-			var at: Variant = speaker_position_fn.call(int(key))
-			if at is Vector3:
-				set_speaker_position(int(key), at)
-
-	_accumulated_ms += delta * 1000.0
-
-	var guard := 0
-
-	while _accumulated_ms >= config.frame_ms and guard < 8:
-		_accumulated_ms -= config.frame_ms
-		guard += 1
-
-		for key in _speakers.keys():
-			var speaker := int(key)
-			var entry: Dictionary = _speakers[speaker]
-			var jitter: GSVoiceJitter = entry["jitter"]
-			var sink: GSVoiceSink = entry["sink"]
-
-			var frame := jitter.pop()
-
-			if frame.is_empty():
-				if bool(entry["speaking"]):
-					entry["quiet_ms"] = float(entry["quiet_ms"]) + config.frame_ms
-					# A short gap is a lost packet, not a speaker who stopped. Reporting
-					# a stop on the first one makes a talking indicator flicker on every
-					# dropped frame.
-					if float(entry["quiet_ms"]) >= 200.0:
-						entry["speaking"] = false
-						speaker_changed.emit(speaker, false)
-				continue
-
-			entry["quiet_ms"] = 0.0
-
-			if not bool(entry["speaking"]):
-				entry["speaking"] = true
-				speaker_changed.emit(speaker, true)
-
-			sink.write_frame(frame if is_equal_approx(float(entry.get("gain", 1.0)), 1.0) \
-				else _loud(frame, float(entry["gain"])))
-
-	# A client that stalled for a second should not then play a second of audio as fast
-	# as it can. Anything beyond the guard is time nobody gets back.
-	if _accumulated_ms > config.frame_ms * 8.0:
-		_accumulated_ms = 0.0
+	var positions := speaker_position_fn if positional_playback else Callable()
+	for change: Array in _playback.call(&"pump", _speakers, positions, delta, float(config.frame_ms)):  # perf-lint: allow dynamic_call optional native class, one call a tick
+		speaker_changed.emit(int(change[0]), bool(change[1]))
 
 
 func describe() -> Dictionary:

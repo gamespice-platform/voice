@@ -9,37 +9,55 @@ extends RefCounted
 const CHANNEL := "voice.jitter"
 
 ## Frames buffered before playback starts, from [member GSVoiceConfig.jitter_ms].
-var target_frames: int = 3
+var target_frames: int = 3:
+	set(value):
+		target_frames = value
+		_tell(&"target_frames", value)
 
 ## Hard ceiling. Past this the oldest frame is dropped.
-var max_frames: int = 20
+var max_frames: int = 20:
+	set(value):
+		max_frames = value
+		_tell(&"max_frames", value)
 
 ## Samples in one frame. Frames of another length are refused.
-var frame_samples: int = 480
+var frame_samples: int = 480:
+	set(value):
+		frame_samples = value
+		_tell(&"frame_samples", value)
 
 ## This speaker's own codec instance, never shared. See [GSVoiceCodecAdpcm].
-var codec: GSVoiceCodec = null
+var codec: GSVoiceCodec = null:
+	set(value):
+		codec = value
+		_tell_codec()
 
 ## Diagnostics, all counted rather than logged, because at 50 frames a second a log line
 ## per event is the bug.
-var received: int = 0
-var played: int = 0
-var dropped_late: int = 0
-var dropped_duplicate: int = 0
-var dropped_overflow: int = 0
-var concealed: int = 0
-var reorders: int = 0
+var received: int:
+	get:
+		return _stat(0)
+var played: int:
+	get:
+		return _stat(1)
+var dropped_late: int:
+	get:
+		return _stat(2)
+var dropped_duplicate: int:
+	get:
+		return _stat(3)
+var dropped_overflow: int:
+	get:
+		return _stat(4)
+var concealed: int:
+	get:
+		return _stat(5)
+var reorders: int:
+	get:
+		return _stat(6)
 
-## sequence -> PackedByteArray payload
-var _frames: Dictionary = {}
-## The next sequence to play. -1 until the first frame decides it.
-var _next: int = -1
-var _playing: bool = false
-var _last_frame: PackedFloat32Array = PackedFloat32Array()
-## Highest sequence seen, for reorder counting.
-var _highest: int = -1
-## The Rust loops, null without GameSpice Sim. See [GSVoiceNative].
-var _native: RefCounted = GSVoiceNative.make()
+## The buffer itself, GameSpice Sim's [code]GSSimVoiceJitter[/code]; null without the library, and nothing plays.
+var native: RefCounted = ClassDB.instantiate(&"GSSimVoiceJitter") if ClassDB.class_exists(&"GSSimVoiceJitter") else null
 
 
 func _init(p_frame_samples: int = 480, p_codec: GSVoiceCodec = null) -> void:
@@ -49,7 +67,7 @@ func _init(p_frame_samples: int = 480, p_codec: GSVoiceCodec = null) -> void:
 
 ## Takes one packet in. Returns whether it was kept.
 func push(packet: GSVoicePacket) -> bool:
-	if packet == null:
+	if packet == null or native == null:
 		return false
 
 	if packet.sample_count != frame_samples:
@@ -61,137 +79,69 @@ func push(packet: GSVoicePacket) -> bool:
 		})
 		return false
 
-	received += 1
-
-	# A talk spurt starts a new timeline. Without this a speaker who paused resumes with
-	# sequence numbers the buffer still considers ancient, and every frame is discarded
-	# as late until the counter wraps all the way round.
-	if packet.starts_talk_spurt:
-		reset()
-		_next = packet.sequence
-
-	if _next < 0:
-		_next = packet.sequence
-
-	var delta := GSVoicePacket.sequence_delta(packet.sequence, _next)
-
-	if delta < 0:
-		# Older than what we are about to play. Its moment has passed.
-		dropped_late += 1
-		return false
-
-	if _frames.has(packet.sequence):
-		dropped_duplicate += 1
-		return false
-
-	if _highest >= 0 and GSVoicePacket.sequence_delta(packet.sequence, _highest) < 0:
-		reorders += 1
-	else:
-		_highest = packet.sequence
-
-	_frames[packet.sequence] = packet.payload
-
-	while _frames.size() > max_frames:
-		# Drop the oldest, which means advancing the play head past it. Dropping the
-		# newest instead would keep the delay for ever, which is the thing this is here
-		# to prevent.
-		var oldest := _oldest_sequence()
-		if oldest < 0:
-			break
-		_frames.erase(oldest)
-		dropped_overflow += 1
-		if GSVoicePacket.sequence_delta(oldest, _next) >= 0:
-			_next = (oldest + 1) & 0xFFFF
-
-	return true
+	if packet.starts_talk_spurt and codec != null:
+		codec.reset()
+	return native.call(&"push", packet.sequence, packet.sample_count, packet.starts_talk_spurt, packet.payload)  # perf-lint: allow dynamic_call optional native class, once a packet
 
 
 ## Whether enough is buffered to start, or to keep going.
 ##
 ## Asymmetric: starting takes [member target_frames], continuing takes one, or a single late packet would stall for the whole target.
 func is_ready() -> bool:
-	if _playing:
-		return not _frames.is_empty()
-	return _frames.size() >= target_frames
+	return native != null and bool(native.call(&"is_ready"))
 
 
 ## Hands out the next frame of samples, or an empty array when there is nothing to play.
 ##
 ## Call once per output period; a sequence gap is concealed, not skipped, so the timeline never stalls.
 func pop() -> PackedFloat32Array:
-	if not is_ready():
-		if _playing and _frames.is_empty():
-			# Ran dry mid-speech. Stop rather than conceal for ever, so the next arrival
-			# rebuilds the buffer instead of playing into an empty one.
-			_playing = false
+	if native == null:
 		return PackedFloat32Array()
-
-	_playing = true
-
-	var payload: Variant = _frames.get(_next)
-
-	if payload == null:
-		# The frame is missing but later ones are here, so this is a loss rather than the
-		# end of the stream. Advance the timeline and conceal.
-		_next = (_next + 1) & 0xFFFF
-		concealed += 1
-		return _conceal()
-
-	_frames.erase(_next)
-	_next = (_next + 1) & 0xFFFF
-	played += 1
-
-	if codec == null:
-		return PackedFloat32Array()
-
-	var samples := codec.decode(payload as PackedByteArray, frame_samples)
-	_last_frame = samples
-	return samples
-
-
-## What to play when a frame never arrived.
-##
-## The previous frame faded out: silence is a step edge that clicks, repeating it buzzes.
-func _conceal() -> PackedFloat32Array:
-	if _native == null:
-		return GSVoiceCodec.silence(frame_samples)
-	# A second loss in a row fades from the already-faded copy, so it reaches silence rather
-	# than holding a tone. A last frame that is too short counts as silence.
-	_last_frame = _native.call(&"conceal", _last_frame, frame_samples)  # perf-lint: allow dynamic_call optional native class, one call a frame
-	return _last_frame
+	return native.call(&"pop")  # perf-lint: allow dynamic_call optional native class, one call a frame
 
 
 func reset() -> void:
-	_frames.clear()
-	_next = -1
-	_highest = -1
-	_playing = false
-	_last_frame = PackedFloat32Array()
+	if native != null:
+		native.call(&"reset")
 	if codec != null:
 		codec.reset()
 
 
 func buffered_frames() -> int:
-	return _frames.size()
+	return int(native.call(&"buffered_frames")) if native != null else 0
 
 
 func is_playing() -> bool:
-	return _playing
+	return native != null and bool(native.call(&"is_playing"))
 
 
-func _oldest_sequence() -> int:
-	var best := -1
-	for key in _frames.keys():
-		var seq: int = key
-		if best < 0 or GSVoicePacket.sequence_delta(seq, best) < 0:
-			best = seq
-	return best
+func _stat(index: int) -> int:
+	return int(native.call(&"stat", index)) if native != null else 0
+
+
+func _tell(property: StringName, value: int) -> void:
+	if native != null:
+		native.set(property, value)
+
+
+## A stock codec is decoded inside the buffer; a registered one is asked for each frame.
+func _tell_codec() -> void:
+	if native == null:
+		return
+	var stock := &""
+	if codec != null:
+		var script: Script = codec.get_script()
+		if script == GSVoiceCodecAdpcm:
+			stock = &"adpcm"
+		elif script == GSVoiceCodecPcm16:
+			stock = &"pcm16"
+	native.call(&"set_decoder", stock, codec)
 
 
 func describe() -> Dictionary:
 	return {
-		"buffered": _frames.size(),
-		"playing": _playing,
+		"buffered": buffered_frames(),
+		"playing": is_playing(),
 		"received": received,
 		"played": played,
 		"late": dropped_late,

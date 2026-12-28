@@ -19,26 +19,11 @@ enum Falloff {
 }
 
 
-## Gain 0..1 for a listener [param distance] metres from a speaker.
+## Gain 0..1 for a listener [param distance] metres from a speaker; GameSpice Sim's curve, 0 without the library.
 static func gain(distance: float, radius: float, min_distance: float, falloff: int) -> float:
-	if radius <= 0.0:
-		return 1.0
-	if distance >= radius:
+	if not ClassDB.class_exists(&"GSSimVoiceRouter"):
 		return 0.0
-	var near := clampf(min_distance, 0.0, radius * 0.99)
-	if distance <= near:
-		return 1.0
-	var t := (distance - near) / (radius - near)
-	match falloff:
-		Falloff.INVERSE:
-			# near/d is the physical curve; subtracting its value at the radius makes it
-			# land on zero there instead of stopping at a nonzero step.
-			var edge := near / radius
-			return clampf((near / distance - edge) / (1.0 - edge), 0.0, 1.0)
-		Falloff.QUADRATIC:
-			return (1.0 - t) * (1.0 - t)
-		_:
-			return 1.0 - t
+	return ClassDB.class_call_static(&"GSSimVoiceRouter", &"proximity_gain", distance, radius, min_distance, falloff)
 
 
 ## A cheap occluder for [member GSVoiceRouter.occlusion_fn]: one ray between the two heads.

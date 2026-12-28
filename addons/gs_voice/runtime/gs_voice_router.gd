@@ -138,6 +138,9 @@ var listener_filter: Callable = Callable()
 ## Softer than [member can_hear_fn]: it only turns the voice down. [method GSVoiceProximity.ray_occluder] makes one.
 var occlusion_fn: Callable = Callable()
 
+## GameSpice Sim's [code]GSSimVoiceRouter[/code]; null without the library, and nobody hears anything.
+var _native: RefCounted = ClassDB.instantiate(&"GSSimVoiceRouter") if ClassDB.class_exists(&"GSSimVoiceRouter") else null
+
 ## listener -> gain for the packet being relayed. Rebuilt per packet; empty means full.
 var _gains: Dictionary = {}
 
@@ -299,96 +302,19 @@ func _stamp(packet: GSVoicePacket, from_peer: int) -> void:
 func _deliver(packet: GSVoicePacket, payload: PackedByteArray) -> PackedInt64Array:
 	var listeners := _listeners_for(packet)
 
-	if send_fn.is_valid():
-		var flags_at := GSVoicePacket.OFFSET_FLAGS
-		for listener in listeners:
-			var gain: float = float(_gains.get(int(listener), 1.0))
-			if gain >= 1.0:
-				send_fn.call(int(listener), payload)
-			else:
-				# Patched in a copy rather than re-encoding the frame per listener.
-				var quiet := payload.duplicate()
-				quiet.encode_u8(flags_at, quiet.decode_u8(flags_at) | GSVoicePacket.gain_bits(gain))
-				send_fn.call(int(listener), quiet)
+	if send_fn.is_valid() and _native != null:
+		_native.call(&"send", send_fn, listeners, _gains, payload)  # perf-lint: allow dynamic_call optional native class, once a packet
 	return listeners
 
 
 func _listeners_for(packet: GSVoicePacket) -> PackedInt64Array:
-	var out := PackedInt64Array()
-
-	match packet.channel:
-		Channel.CUSTOM:
-			if listener_filter.is_valid():
-				var named: Variant = listener_filter.call(packet.speaker)
-				if named is PackedInt64Array:
-					return named as PackedInt64Array
-				if named is Array:
-					for peer in (named as Array):
-						out.append(int(peer))
-			return out
-
-		Channel.TEAM:
-			if not team_fn.is_valid():
-				# No way to tell teams apart: reach nobody rather than leak a team channel to the
-				# other team, which sounds exactly like working.
-				GSLog.warn(CHANNEL, "a team packet arrived with no team_fn set")
-				return out
-
-			var speaker_team: Variant = team_fn.call(packet.speaker)
-			for peer in peers:
-				if int(peer) == packet.speaker:
-					continue
-				if team_fn.call(int(peer)) == speaker_team:
-					out.append(peer)
-			return out
-
-		Channel.PROXIMITY:
-			if not position_fn.is_valid():
-				GSLog.warn(CHANNEL, "a proximity packet arrived with no position_fn set")
-				return out
-
-			var origin: Variant = position_fn.call(packet.speaker)
-			if not (origin is Vector3):
-				return out
-
-			var range_squared := proximity_range * proximity_range
-			var ask_occlusion := proximity_occlusion and occlusion_fn.is_valid()
-
-			for peer in peers:
-				if int(peer) == packet.speaker:
-					continue
-				var at: Variant = position_fn.call(int(peer))
-				if not (at is Vector3):
-					continue
-				# Squared, so no square root runs per listener per frame. At fifty
-				# frames a second times a full server this is the hottest loop here.
-				if (at as Vector3).distance_squared_to(origin as Vector3) > range_squared:
-					continue
-				if can_hear_fn.is_valid() and not bool(
-					can_hear_fn.call(int(peer), packet.speaker, at, origin)
-				):
-					continue
-				var level := GSVoiceProximity.gain(
-					(at as Vector3).distance_to(origin as Vector3), proximity_range,
-					proximity_min_distance, proximity_falloff
-				)
-				if ask_occlusion and bool(occlusion_fn.call(at, origin)):
-					level *= occlusion_gain
-				# Silent after falloff or a wall: not sent, which is the bandwidth saving.
-				if level <= 0.0:
-					continue
-				if level < 1.0:
-					_gains[int(peer)] = level
-				out.append(peer)
-			return out
-
-		_:
-			for peer in peers:
-				# Never back to the speaker. Hearing yourself at a round trip's delay is
-				# the single most disorienting thing a voice system can do.
-				if int(peer) != packet.speaker:
-					out.append(peer)
-			return out
+	if _native == null:
+		return PackedInt64Array()
+	if packet.channel == Channel.TEAM and not team_fn.is_valid():
+		GSLog.warn(CHANNEL, "a team packet arrived with no team_fn set")
+	elif packet.channel == Channel.PROXIMITY and not position_fn.is_valid():
+		GSLog.warn(CHANNEL, "a proximity packet arrived with no position_fn set")
+	return _native.call(&"listeners", self, packet.speaker, packet.channel)  # perf-lint: allow dynamic_call optional native class, once a packet
 
 
 ## Whether this peer is within its byte budget, counting this packet.
