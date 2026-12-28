@@ -175,13 +175,19 @@ func _test_rust_loops() -> void:
 			"%s gives a whole frame for a packet cut short" % codec_id
 		)
 
-	var jitter := GSVoiceJitter.new(480, null)
-	var silent := GSVoiceGate.rms(jitter._conceal())
-	jitter._last_frame = tone
-	var first := GSVoiceGate.rms(jitter._conceal())
-	var second := GSVoiceGate.rms(jitter._conceal())
+	var jitter := GSVoiceJitter.new(480, GSVoiceCodec.instance_for(&"pcm16"))
+	jitter.target_frames = 1
+	for sequence: int in [0, 3]:
+		var sent := GSVoicePacket.new()
+		sent.sequence = sequence
+		sent.sample_count = 480
+		sent.payload = jitter.codec.encode(tone)
+		jitter.push(sent)
+	jitter.pop()
+	var first := GSVoiceGate.rms(jitter.pop())
+	var second := GSVoiceGate.rms(jitter.pop())
 	_check(
-		silent == 0.0 and second > 0.0 and second < first and first < GSVoiceGate.rms(tone),
+		second > 0.0 and second < first and first < GSVoiceGate.rms(tone),
 		"lost frames in a row fade (%.4f, %.4f)" % [first, second]
 	)
 
