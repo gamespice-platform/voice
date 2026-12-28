@@ -27,9 +27,6 @@ var _pressed: bool = false
 var _hangover_left_ms: float = 0.0
 ## Set for exactly one frame each time the gate opens.
 var _spurt_start: bool = false
-## The Rust loops, null without GameSpice Sim. See [GSVoiceNative].
-var _native: RefCounted = GSVoiceNative.make()
-
 
 ## Sets the push-to-talk key state. Ignored when the gate is voice activated.
 func set_pressed(pressed: bool) -> void:
@@ -40,32 +37,9 @@ func set_pressed(pressed: bool) -> void:
 ##
 ## [param delta_ms] is the frame duration, not wall clock: a host that stalls must not burn its hangover.
 func evaluate(samples: PackedFloat32Array, delta_ms: float) -> bool:
-	last_rms = 0.0
-	if _native != null:
-		last_rms = _native.call(&"rms", samples)  # perf-lint: allow dynamic_call optional native class, one call a frame
-
-	var was_open := _open
-
-	if push_to_talk:
-		_open = _pressed
-	else:
-		if _open:
-			# Hysteresis: a lower bar to stay open than to open.
-			if last_rms >= activation_rms * release_ratio:
-				_hangover_left_ms = hangover_ms
-			else:
-				_hangover_left_ms -= delta_ms
-				_open = _hangover_left_ms > 0.0
-		else:
-			_open = last_rms >= activation_rms
-			if _open:
-				_hangover_left_ms = hangover_ms
-
-	_spurt_start = _open and not was_open
-	if _spurt_start:
-		opened_count += 1
-
-	return _open
+	if not ClassDB.class_exists(&"GSSimVoiceCapture"):
+		return false
+	return ClassDB.class_call_static(&"GSSimVoiceCapture", &"gate", self, samples, delta_ms)
 
 
 func is_open() -> bool:

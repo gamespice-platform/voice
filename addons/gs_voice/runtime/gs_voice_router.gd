@@ -221,121 +221,51 @@ func relay(from_peer: int, bytes: PackedByteArray) -> GSResult:
 		return GSResult.success(0)
 
 	var max_samples := config.frame_samples() * 4 if config != null else 4096
-	var parsed := GSVoicePacket.from_bytes(bytes, max_samples)
+	# Parse, stamp, mute, rate, sequence and delivery are one native call a packet.
+	var out: Array = [0, 0, 0, 0]
+	if _native != null:
+		out = _native.call(&"relay", self, from_peer, bytes, max_samples, config.frame_samples() if config != null else -1)  # perf-lint: allow dynamic_call optional native class, once a packet
 
-	if not parsed.ok:
-		refused_format += 1
-		speech_refused.emit(from_peer, "format")
-		return parsed
+	match int(out[0]):
+		1:
+			refused_format += 1
+			speech_refused.emit(from_peer, "format")
+			return GSVoicePacket.from_bytes(bytes, max_samples)
+		2:
+			refused_format += 1
+			speech_refused.emit(from_peer, "format")
+			return GSResult.fail(
+				GSError.CODE_INVALID,
+				"A voice packet is not this server's frame length.",
+				"%d samples, expected %d" % [int(out[1]), config.frame_samples()]
+			)
+		3:
+			refused_muted += 1
+			speech_refused.emit(from_peer, "muted")
+			# Not an error the sender is told about. A muted player who is told they are
+			# muted on every frame is a player being spammed fifty times a second, and a
+			# muted player who can measure the refusal knows exactly when a moderator acted.
+			return GSResult.success(0)
+		4:
+			refused_rate += 1
+			speech_refused.emit(from_peer, "rate")
+			return GSResult.fail(
+				GSError.CODE_FORBIDDEN,
+				"A client is sending voice faster than the server relays it.",
+				"peer %d" % from_peer
+			)
 
-	var packet: GSVoicePacket = parsed.value
-
-	_stamp(packet, from_peer)
-
-	if config != null and packet.sample_count != config.frame_samples():
-		refused_format += 1
-		speech_refused.emit(from_peer, "format")
-		return GSResult.fail(
-			GSError.CODE_INVALID,
-			"A voice packet is not this server's frame length.",
-			"%d samples, expected %d" % [packet.sample_count, config.frame_samples()]
-		)
-
-	if is_muted(from_peer):
-		refused_muted += 1
-		speech_refused.emit(from_peer, "muted")
-		# Not an error the sender is told about. A muted player who is told they are
-		# muted on every frame is a player being spammed fifty times a second, and a
-		# muted player who can measure the refusal knows exactly when a moderator acted.
-		return GSResult.success(0)
-
-	if not _within_rate(from_peer, bytes.size()):
-		refused_rate += 1
-		speech_refused.emit(from_peer, "rate")
-		return GSResult.fail(
-			GSError.CODE_FORBIDDEN,
-			"A client is sending voice faster than the server relays it.",
-			"peer %d" % from_peer
-		)
-
-	# Re-sequenced by the server so the numbering a listener sees is contiguous per
-	# speaker regardless of what the sender did with its own counter.
-	var sequence: int = int(_sequences.get(from_peer, 0))
-	_sequences[from_peer] = (sequence + 1) & 0xFFFF
-	packet.sequence = sequence
-
-	var payload := packet.to_bytes()
-	var listeners := _deliver(packet, payload)
-
-	relayed_packets += 1
-	relayed_bytes += payload.size() * listeners.size()
-	speech_relayed.emit(from_peer, listeners.size())
-
-	return GSResult.success(listeners.size())
-
-
-## Stamps the sender and the server's gain and channel policy onto [param packet].
-func _stamp(packet: GSVoicePacket, from_peer: int) -> void:
-	# [b]Stamped, not trusted.[/b] Whatever the client put in the speaker field is
-	# discarded and replaced with who actually sent it. Without this any client can put
-	# words in any other player's mouth, and the only symptom is confusion.
-	packet.speaker = from_peer
-	# The gain is the server's to set. A client's own packet carrying gain bits would
-	# otherwise be relayed with them, letting a talker choose how loud they are to others.
-	packet.gain = 1.0
-	_gains.clear()
-
-	# The server's channel, not the client's. See default_channel for the bug this was.
-	if forced_channel >= 0:
-		packet.channel = forced_channel
-	elif not honour_packet_channel:
-		packet.channel = default_channel
-
-	# Proximity is the game's mode, and a team or global channel may opt out of it.
-	if forced_channel < 0 and default_channel == Channel.PROXIMITY and honour_packet_channel:
-		if (packet.channel == Channel.TEAM and not team_bypasses_proximity) \
-				or (packet.channel == Channel.ALL and not global_bypasses_proximity):
-			packet.channel = Channel.PROXIMITY
-
-
-## Sends [param payload] to each listener of [param packet], quieter ones patched in a copy; returns the listeners.
-func _deliver(packet: GSVoicePacket, payload: PackedByteArray) -> PackedInt64Array:
-	var listeners := _listeners_for(packet)
-
-	if send_fn.is_valid() and _native != null:
-		_native.call(&"send", send_fn, listeners, _gains, payload)  # perf-lint: allow dynamic_call optional native class, once a packet
-	return listeners
-
-
-func _listeners_for(packet: GSVoicePacket) -> PackedInt64Array:
-	if _native == null:
-		return PackedInt64Array()
-	if packet.channel == Channel.TEAM and not team_fn.is_valid():
+	if int(out[3]) == Channel.TEAM and not team_fn.is_valid():
 		GSLog.warn(CHANNEL, "a team packet arrived with no team_fn set")
-	elif packet.channel == Channel.PROXIMITY and not position_fn.is_valid():
+	elif int(out[3]) == Channel.PROXIMITY and not position_fn.is_valid():
 		GSLog.warn(CHANNEL, "a proximity packet arrived with no position_fn set")
-	return _native.call(&"listeners", self, packet.speaker, packet.channel)  # perf-lint: allow dynamic_call optional native class, once a packet
 
+	var listeners := int(out[1])
+	relayed_packets += 1
+	relayed_bytes += int(out[2]) * listeners
+	speech_relayed.emit(from_peer, listeners)
 
-## Whether this peer is within its byte budget, counting this packet.
-func _within_rate(peer: int, size: int) -> bool:
-	if max_bytes_per_second <= 0:
-		return true
-
-	var now := Time.get_ticks_msec()
-	var window: Dictionary = _rates.get(peer, {"bytes": 0, "start": now})
-
-	if now - int(window["start"]) >= int(rate_window_sec * 1000.0):
-		window = {"bytes": 0, "start": now}
-
-	var budget := int(float(max_bytes_per_second) * rate_window_sec)
-	var used := int(window["bytes"]) + size
-
-	window["bytes"] = used
-	_rates[peer] = window
-
-	return used <= budget
-
+	return GSResult.success(listeners)
 
 
 ## The cvars [method bind_cvars] registers, as data, for a host that registers them its own way.

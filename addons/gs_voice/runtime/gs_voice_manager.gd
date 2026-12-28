@@ -130,6 +130,8 @@ var _registered_name: StringName = &""
 var _speakers: Dictionary = {}
 ## GameSpice Sim's [code]GSSimVoicePlayback[/code], null without the library.
 var _playback: RefCounted = ClassDB.instantiate(&"GSSimVoicePlayback") if ClassDB.class_exists(&"GSSimVoicePlayback") else null
+## GameSpice Sim's [code]GSSimVoiceCapture[/code], null without the library: nothing is sent.
+var _capture: RefCounted = ClassDB.instantiate(&"GSSimVoiceCapture") if ClassDB.class_exists(&"GSSimVoiceCapture") else null
 ## The Rust loops, null without GameSpice Sim. See [GSVoiceNative].
 ## Channel outgoing speech is sent on.
 var channel: int = GSVoiceRouter.Channel.ALL
@@ -423,51 +425,9 @@ func _pump_capture(_delta: float) -> void:
 	if not _capturing or source == null or not source.is_running():
 		return
 
-	var frame_samples := config.frame_samples()
-	var guard := 0
-
-	while source.has_frame(frame_samples) and guard < 16:
-		guard += 1
-
-		var samples := source.read_frame(frame_samples)
-		if samples.size() < frame_samples:
-			break
-
-		frames_captured += 1
-
-		var was_open := gate.is_open()
-		var open := gate.evaluate(samples, config.frame_ms)
-
-		if open != was_open:
-			talking_changed.emit(open)
-
-		if not open:
-			# The encoder's state is reset between spurts so the next one starts from
-			# silence rather than from wherever the last word left the predictor. A
-			# stateful codec resumed mid-stream after a pause opens with a burst.
-			if was_open and _encoder != null:
-				_encoder.reset()
-			continue
-
-		var packet := GSVoicePacket.new()
-		packet.speaker = 0
-		packet.sequence = _sequence
-		packet.sample_count = frame_samples
-		packet.channel = channel
-		packet.codec_id = config.codec_id
-		packet.starts_talk_spurt = gate.is_spurt_start()
-		packet.payload = _encoder.encode(samples)
-
-		_sequence = (_sequence + 1) & 0xFFFF
-
-		var bytes := packet.to_bytes()
-
-		if send_fn.is_valid():
-			send_fn.call(bytes)
-
-		frames_sent += 1
-		bytes_sent += bytes.size()
-		frame_sent.emit(bytes.size())
+	# Gate, encode and packet for every waiting frame, in Rust.
+	if _capture != null:
+		_capture.call(&"pump", self)  # perf-lint: allow dynamic_call optional native class, once a frame
 
 
 
