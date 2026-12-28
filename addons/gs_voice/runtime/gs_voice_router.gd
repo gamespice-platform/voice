@@ -139,6 +139,10 @@ var listener_filter: Callable = Callable()
 var occlusion_fn: Callable = Callable()
 
 ## GameSpice Sim's [code]GSSimVoiceRouter[/code]; null without the library, and nobody hears anything.
+## What GSSimVoiceRouter makes and logs with.
+var _result_script: Script = GSResult
+var _packet_script: Script = GSVoicePacket
+var _log_script: Script = GSLog
 var _native: RefCounted = ClassDB.instantiate(&"GSSimVoiceRouter") if ClassDB.class_exists(&"GSSimVoiceRouter") else null
 
 ## listener -> gain for the packet being relayed. Rebuilt per packet; empty means full.
@@ -214,58 +218,10 @@ func is_muted(speaker: int) -> bool:
 ## Takes a packet from [param from_peer] and relays it to whoever should hear it.
 ##
 ## [param from_peer] is the transport's sender, never the packet's claim. Returns the listener count, or a failure.
+# native-twin: GSSimVoiceRouter.relay_packet
 func relay(from_peer: int, bytes: PackedByteArray) -> GSResult:
-	if not enabled:
-		refused_disabled += 1
-		speech_refused.emit(from_peer, "disabled")
-		return GSResult.success(0)
-
-	var max_samples := config.frame_samples() * 4 if config != null else 4096
-	# Parse, stamp, mute, rate, sequence and delivery are one native call a packet.
-	var out: Array = [0, 0, 0, 0]
-	if _native != null:
-		out = _native.call(&"relay", self, from_peer, bytes, max_samples, config.frame_samples() if config != null else -1)  # perf-lint: allow dynamic_call optional native class, once a packet
-
-	match int(out[0]):
-		1:
-			refused_format += 1
-			speech_refused.emit(from_peer, "format")
-			return GSVoicePacket.from_bytes(bytes, max_samples)
-		2:
-			refused_format += 1
-			speech_refused.emit(from_peer, "format")
-			return GSResult.fail(
-				GSError.CODE_INVALID,
-				"A voice packet is not this server's frame length.",
-				"%d samples, expected %d" % [int(out[1]), config.frame_samples()]
-			)
-		3:
-			refused_muted += 1
-			speech_refused.emit(from_peer, "muted")
-			# Not an error the sender is told about. A muted player who is told they are
-			# muted on every frame is a player being spammed fifty times a second, and a
-			# muted player who can measure the refusal knows exactly when a moderator acted.
-			return GSResult.success(0)
-		4:
-			refused_rate += 1
-			speech_refused.emit(from_peer, "rate")
-			return GSResult.fail(
-				GSError.CODE_FORBIDDEN,
-				"A client is sending voice faster than the server relays it.",
-				"peer %d" % from_peer
-			)
-
-	if int(out[3]) == Channel.TEAM and not team_fn.is_valid():
-		GSLog.warn(CHANNEL, "a team packet arrived with no team_fn set")
-	elif int(out[3]) == Channel.PROXIMITY and not position_fn.is_valid():
-		GSLog.warn(CHANNEL, "a proximity packet arrived with no position_fn set")
-
-	var listeners := int(out[1])
-	relayed_packets += 1
-	relayed_bytes += int(out[2]) * listeners
-	speech_relayed.emit(from_peer, listeners)
-
-	return GSResult.success(listeners)
+	# Parse, stamp, mute, rate, sequence, delivery, counters and signals are one native call a packet.
+	return _native.relay_packet(self, from_peer, bytes) if _native != null else GSResult.success(0)
 
 
 ## The cvars [method bind_cvars] registers, as data, for a host that registers them its own way.

@@ -87,8 +87,9 @@ func push(packet: GSVoicePacket) -> bool:
 ## Whether enough is buffered to start, or to keep going.
 ##
 ## Asymmetric: starting takes [member target_frames], continuing takes one, or a single late packet would stall for the whole target.
+# native-twin: GSSimVoiceJitter.is_ready
 func is_ready() -> bool:
-	return native != null and bool(native.call(&"is_ready"))
+	return native != null and bool(native.is_ready())
 
 
 ## Hands out the next frame of samples, or an empty array when there is nothing to play.
@@ -107,35 +108,32 @@ func reset() -> void:
 		codec.reset()
 
 
+# native-twin: GSSimVoiceJitter.buffered_frames
 func buffered_frames() -> int:
-	return int(native.call(&"buffered_frames")) if native != null else 0
+	return int(native.buffered_frames()) if native != null else 0
 
 
+# native-twin: GSSimVoiceJitter.is_playing
 func is_playing() -> bool:
-	return native != null and bool(native.call(&"is_playing"))
+	return native != null and bool(native.is_playing())
 
 
+# native-twin: GSSimVoiceJitter.stat
 func _stat(index: int) -> int:
-	return int(native.call(&"stat", index)) if native != null else 0
+	return int(native.stat(index)) if native != null else 0
 
 
+# native-twin: GSSimVoiceJitter.set
 func _tell(property: StringName, value: int) -> void:
 	if native != null:
 		native.set(property, value)
 
 
 ## A stock codec is decoded inside the buffer; a registered one is asked for each frame.
+# native-twin: GSSimVoiceJitter.set_codec
 func _tell_codec() -> void:
-	if native == null:
-		return
-	var stock := &""
-	if codec != null:
-		var script: Script = codec.get_script()
-		if script == GSVoiceCodecAdpcm:
-			stock = &"adpcm"
-		elif script == GSVoiceCodecPcm16:
-			stock = &"pcm16"
-	native.call(&"set_decoder", stock, codec)
+	if native != null:
+		native.set_codec(codec)
 
 
 func describe() -> Dictionary:

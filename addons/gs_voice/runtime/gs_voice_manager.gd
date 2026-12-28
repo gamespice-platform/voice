@@ -129,6 +129,12 @@ var _registered_name: StringName = &""
 ## speaker -> {jitter: GSVoiceJitter, sink: GSVoiceSink, speaking: bool, quiet_ms: float}
 var _speakers: Dictionary = {}
 ## GameSpice Sim's [code]GSSimVoicePlayback[/code], null without the library.
+## What GSSimVoicePlayback makes a speaker from, and what it returns for none.
+var _codec_script: Script = GSVoiceCodec
+var _jitter_script: Script = GSVoiceJitter
+var _sink_player_script: Script = GSVoiceSinkPlayer
+var _log_script: Script = GSLog
+var _no_speaker := {}
 var _playback: RefCounted = ClassDB.instantiate(&"GSSimVoicePlayback") if ClassDB.class_exists(&"GSSimVoicePlayback") else null
 ## GameSpice Sim's [code]GSSimVoiceCapture[/code], null without the library: nothing is sent.
 var _capture: RefCounted = ClassDB.instantiate(&"GSSimVoiceCapture") if ClassDB.class_exists(&"GSSimVoiceCapture") else null
@@ -522,56 +528,9 @@ func forget_speaker(speaker: int) -> void:
 	_destroy_speaker(speaker)
 
 
+# native-twin: GSSimVoicePlayback.ensure_speaker
 func _ensure_speaker(speaker: int, codec_id: StringName) -> Dictionary:
-	if _speakers.has(speaker):
-		return _speakers[speaker]
-
-	# A codec instance of this speaker's own. Two speakers sharing one stateful decoder
-	# interleave their predictors and both come out as noise.
-	var codec := GSVoiceCodec.instance_for(codec_id)
-
-	if codec == null:
-		GSLog.warn(CHANNEL, "a speaker is using a codec this build does not have", {
-			"speaker": speaker, "codec": String(codec_id)
-		})
-		return {}
-
-	var jitter := GSVoiceJitter.new(config.frame_samples(), codec)
-	jitter.target_frames = maxi(1, int(config.jitter_ms / config.frame_ms))
-	jitter.max_frames = maxi(
-		jitter.target_frames + 1, int(config.jitter_max_ms / config.frame_ms)
-	)
-
-	var sink: GSVoiceSink = null
-
-	if sink_factory.is_valid():
-		sink = sink_factory.call(speaker) as GSVoiceSink
-	else:
-		if _playback_root == null:
-			_playback_root = playback_root_ref.resolve_or_null(self, CHANNEL)
-		var player := GSVoiceSinkPlayer.new(_playback_root, config.sample_rate)
-		player.positional = positional_playback and speaker_position_fn.is_valid()
-		player.bus = playback_bus
-		player.max_distance = config.proximity_range
-		player.gain = config.output_gain
-		sink = player
-
-	if sink == null:
-		return {}
-
-	var started := sink.start()
-	if not started.ok:
-		GSLog.warn(CHANNEL, "could not start playback for a speaker", {
-			"speaker": speaker, "why": started.error.message
-		})
-		return {}
-
-	_speakers[speaker] = {
-		"jitter": jitter, "sink": sink, "speaking": false, "quiet_ms": 0.0,
-		"buffer": jitter.native, "placed": sink is GSVoiceSinkPlayer,
-	}
-
-	return _speakers[speaker]
+	return _playback.ensure_speaker(self, speaker, codec_id) if _playback != null else _no_speaker
 
 
 func _destroy_speaker(speaker: int) -> void:

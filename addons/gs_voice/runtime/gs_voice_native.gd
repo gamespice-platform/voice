@@ -12,6 +12,7 @@ const CLASS := &"GSSimVoice"
 static var _warned := false
 
 
+# native-twin: GSSimVoice.instantiate
 static func make() -> RefCounted:
 	if ClassDB.class_exists(CLASS):
 		return ClassDB.instantiate(CLASS) as RefCounted

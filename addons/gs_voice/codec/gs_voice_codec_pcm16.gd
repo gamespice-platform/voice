@@ -22,7 +22,7 @@ func encode(samples: PackedFloat32Array) -> PackedByteArray:
 
 func decode(bytes: PackedByteArray, sample_count: int) -> PackedFloat32Array:
 	if _native == null:
-		return silence(sample_count)
+		return PackedFloat32Array()
 	return _native.call(&"pcm_decode", bytes, sample_count)  # perf-lint: allow dynamic_call optional native class, one call a frame
 
 
