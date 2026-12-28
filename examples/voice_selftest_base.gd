@@ -158,87 +158,45 @@ func _test_codec_round_trip() -> void:
 	_done()
 
 
-## Every Rust loop against the script's, to the bit. Without GameSpice Sim both sides are the script.
-func _test_native_matches_script() -> void:
-	_section("the Rust loops play the script's samples")
+## What the Rust loops must do with the frames a real call has: cut-short packets, lost frames, stereo capture and gain.
+func _test_rust_loops() -> void:
+	_section("the Rust loops on cut, lost, captured and scaled frames")
 
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 20261222
-	var frames: Array[PackedFloat32Array] = []
-	for f in range(12):
-		var frame := PackedFloat32Array()
-		frame.resize(480 if f % 3 != 2 else 479)
-		for i in range(frame.size()):
-			# Past full scale on some frames, so the clamps run too.
-			frame[i] = sin(float(i) * 0.05 * float(f + 1)) * 0.9 + rng.randf_range(-0.3, 0.3)
-		frames.append(frame)
-
+	var tone := GSVoiceSourceBuffer.tone(440.0, 0.02, 24000, 0.5)
 	for codec_id: StringName in [&"adpcm", &"pcm16"]:
-		var native_bytes := _coded(codec_id, frames, true)
+		var codec := GSVoiceCodec.instance_for(codec_id)
+		var packet := codec.encode(tone)
+		codec.reset()
+		@warning_ignore("integer_division")
+		var cut := codec.decode(packet.slice(0, packet.size() / 2), tone.size())
 		_check(
-			native_bytes == _coded(codec_id, frames, false),
-			"%s encodes and decodes the same, whole and cut short" % codec_id
+			not packet.is_empty() and cut.size() == tone.size()
+				and codec.decode(PackedByteArray([1, 2]), 8).size() == 8,
+			"%s gives a whole frame for a packet cut short" % codec_id
 		)
-	if ClassDB.class_exists(&"GSSimVoice"):
-		_check(_lost_frames(true) == _lost_frames(false), "two lost frames in a row fade the same")
-	else:
-		_check(true, "skipped: GameSpice Sim is not installed, so there is no native fade to compare")
+
+	var jitter := GSVoiceJitter.new(480, null)
+	var silent := GSVoiceGate.rms(jitter._conceal())
+	jitter._last_frame = tone
+	var first := GSVoiceGate.rms(jitter._conceal())
+	var second := GSVoiceGate.rms(jitter._conceal())
+	_check(
+		silent == 0.0 and second > 0.0 and second < first and first < GSVoiceGate.rms(tone),
+		"lost frames in a row fade (%.4f, %.4f)" % [first, second]
+	)
 
 	var native := GSVoiceNative.make()
-	if native != null:
+	var right := native != null
+	if right:
 		var stereo := PackedVector2Array()
 		for i in range(960):
-			stereo.append(Vector2(frames[0][i % 480], frames[1][(i * 7) % 480]))
-		var mono := GSVoiceSource.to_mono(stereo)
-		var same := true
-		for rate: int in [48000, 44100, 24000, 16000]:
-			var wire: PackedFloat32Array = native.call(&"captured", stereo, rate, 24000)
-			same = same and wire == GSVoiceSource.resample(mono, rate, 24000)
-		for frame: PackedFloat32Array in frames:
-			same = same and float(native.call(&"rms", frame)) == GSVoiceGate.rms(frame)
-			var louder: PackedFloat32Array = native.call(&"scaled", frame, 0.37)
-			same = same and louder == GSVoiceManager._scaled(frame, 0.37)
-		_check(same, "capture, loudness and gain are the same")
-	else:
-		_check(true, "GameSpice Sim is not installed: capture, loudness and gain are the script's")
+			stereo.append(Vector2(0.75, 0.25))
+		var wire: PackedFloat32Array = native.call(&"captured", stereo, 48000, 24000)
+		right = wire.size() == 480 and is_equal_approx(wire[100], 0.5)
+		var quieter: PackedFloat32Array = native.call(&"scaled", tone, 0.5)
+		right = right and absf(GSVoiceGate.rms(quieter) - GSVoiceGate.rms(tone) * 0.5) < 0.0001
+	_check(right, "capture mixes to mono at the wire rate, and gain scales the loudness")
 	_done()
-
-
-## One stream of [param frames] through [param codec_id], with the Rust loops on or off: each packet, its samples, and the samples of the packet cut in half.
-func _coded(codec_id: StringName, frames: Array[PackedFloat32Array], use_native: bool) -> Array:
-	var codec := _codec_with(codec_id, use_native)
-	var decoder := _codec_with(codec_id, use_native)
-	var out := []
-	for frame: PackedFloat32Array in frames:
-		var packet := codec.encode(frame)
-		out.append(packet)
-		out.append(decoder.decode(packet, frame.size()))
-		@warning_ignore("integer_division")
-		out.append(decoder.decode(packet.slice(0, packet.size() / 2), frame.size()))
-	out.append(decoder.decode(PackedByteArray([1, 2]), 8))
-	return out
-
-
-func _codec_with(codec_id: StringName, use_native: bool) -> GSVoiceCodec:
-	var was := GSVoiceNative.native
-	GSVoiceNative.native = use_native
-	var codec: GSVoiceCodec = (
-		GSVoiceCodecAdpcm.new() if codec_id == &"adpcm" else GSVoiceCodecPcm16.new()
-	)
-	GSVoiceNative.native = was
-	return codec
-
-
-func _lost_frames(use_native: bool) -> Array[PackedFloat32Array]:
-	var was := GSVoiceNative.native
-	GSVoiceNative.native = use_native
-	var jitter := GSVoiceJitter.new(480, null)
-	GSVoiceNative.native = was
-	var out: Array[PackedFloat32Array] = [jitter._conceal()]
-	jitter._last_frame = GSVoiceSourceBuffer.tone(440.0, 0.02, 24000, 0.5)
-	out.append(jitter._conceal())
-	out.append(jitter._conceal())
-	return out
 
 
 func _test_codec_independence() -> void:

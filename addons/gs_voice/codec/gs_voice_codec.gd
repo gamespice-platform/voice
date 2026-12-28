@@ -48,6 +48,13 @@ func reset() -> void:
 	pass
 
 
+## A silent frame of [param sample_count] samples, which is what a stream without its decoder plays.
+static func silence(sample_count: int) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(maxi(sample_count, 0))
+	return out
+
+
 ## A decoder cannot share state with an encoder or another speaker.
 ##
 ## Hence [GSVoiceJitter] holds one codec per speaker: shared stateful decoding is loud noise on both.

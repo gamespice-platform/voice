@@ -35,7 +35,6 @@ addons/gs_voice/runtime/gs_voice_manager.gd::_pump_capture::emit_in_loop	2
 addons/gs_voice/runtime/gs_voice_manager.gd::_pump_playback::dynamic_call	1
 addons/gs_voice/runtime/gs_voice_manager.gd::_pump_playback::emit_in_loop	2
 addons/gs_voice/runtime/gs_voice_manager.gd::_pump_playback::untyped_array	1
-addons/gs_voice/runtime/gs_voice_manager.gd::_scaled::alloc	1
 addons/gs_voice/runtime/gs_voice_manager.gd::describe::untyped_array	1
 addons/gs_voice/runtime/gs_voice_manager.gd::describe_lines::untyped_array	1
 addons/gs_voice/runtime/gs_voice_manager.gd::receive::alloc	1

@@ -6,30 +6,7 @@ extends GSVoiceCodec
 ##
 ## At 24 kHz, 4 talkers relayed to 19 listeners is 3.6 MB/s on PCM and 900 kB/s here. It is stateful, so each speaker needs their own instance ([method GSVoiceCodec.instance_for]), and each packet carries a 4-byte starting state so one lost packet recovers on the next. Costs slight hiss on quiet passages.
 
-## IMA's step size table, fixed by the format.
-##
-## A typed [PackedInt32Array] static var, not a const [Array]: indexing an untyped Array yields Variant and fails to compile under these warning settings.
-static var STEP_TABLE := PackedInt32Array([
-	7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45,
-	50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230,
-	253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963,
-	1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327,
-	3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442,
-	11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794,
-	32767,
-])
-
-## How the step index moves for each 4-bit code. Also fixed by the format.
-static var INDEX_TABLE := PackedInt32Array([
-	-1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8,
-])
-
-const SCALE := 32767.0
-
-## Encoder state, carried between frames so the predictor tracks the signal.
-var _predictor: int = 0
-var _index: int = 0
-## The Rust loops, which own the state above when they run, null without GameSpice Sim. See [GSVoiceNative].
+## The Rust loops, which own the predictor and step index, null without GameSpice Sim. See [GSVoiceNative].
 var _native: RefCounted = GSVoiceNative.make()
 
 
@@ -42,8 +19,6 @@ func is_stateful() -> bool:
 
 
 func reset() -> void:
-	_predictor = 0
-	_index = 0
 	if _native != null:
 		_native.call(&"reset")  # perf-lint: allow dynamic_call optional native class, once a talk spurt
 
@@ -61,131 +36,12 @@ func bytes_for(sample_count: int) -> int:
 
 
 func encode(samples: PackedFloat32Array) -> PackedByteArray:
-	if _native != null:
-		return _native.call(&"adpcm_encode", samples)  # perf-lint: allow dynamic_call optional native class, one call a frame
-
-	var out := PackedByteArray()
-	out.resize(bytes_for(samples.size()))
-
-	# The starting state goes on the wire, so a decoder that missed the previous frame
-	# still decodes this one correctly.
-	out.encode_s16(0, clampi(_predictor, -32768, 32767))
-	out.encode_u8(2, _index)
-	out.encode_u8(3, 0)
-
-	var byte_at := 4
-	var nibble_high := false
-	var pending := 0
-
-	for i in range(samples.size()):
-		var sample := int(round(clampf(samples[i], -1.0, 1.0) * SCALE))
-		var step := STEP_TABLE[_index]
-		var diff := sample - _predictor
-
-		var code := 0
-		if diff < 0:
-			code = 8
-			diff = -diff
-
-		# The three magnitude bits, most significant first. Written out rather than
-		# looped because the reconstruction below has to mirror it exactly and a reader
-		# comparing the two should not have to unroll a loop in their head.
-		var delta := step >> 3
-		if diff >= step:
-			code |= 4
-			diff -= step
-			delta += step
-		if diff >= (step >> 1):
-			code |= 2
-			diff -= step >> 1
-			delta += step >> 1
-		if diff >= (step >> 2):
-			code |= 1
-			delta += step >> 2
-
-		if (code & 8) != 0:
-			_predictor -= delta
-		else:
-			_predictor += delta
-
-		_predictor = clampi(_predictor, -32768, 32767)
-		_index = clampi(_index + INDEX_TABLE[code], 0, STEP_TABLE.size() - 1)
-
-		if nibble_high:
-			out.encode_u8(byte_at, pending | (code << 4))
-			byte_at += 1
-			nibble_high = false
-		else:
-			pending = code
-			nibble_high = true
-
-	if nibble_high:
-		out.encode_u8(byte_at, pending)
-
-	return out
+	if _native == null:
+		return PackedByteArray()
+	return _native.call(&"adpcm_encode", samples)  # perf-lint: allow dynamic_call optional native class, one call a frame
 
 
 func decode(bytes: PackedByteArray, sample_count: int) -> PackedFloat32Array:
-	if _native != null:
-		return _native.call(&"adpcm_decode", bytes, sample_count)  # perf-lint: allow dynamic_call optional native class, one call a frame
-
-	var out := PackedFloat32Array()
-	out.resize(sample_count)
-
-	if bytes.size() < 4:
-		# Too short to carry even the state. Silence rather than a refusal, for the
-		# reason the PCM codec gives: a truncated frame is what a lossy transport does.
-		for i in range(sample_count):
-			out[i] = 0.0
-		return out
-
-	# Adopted from the packet, not carried over from whatever this decoder was doing.
-	# That is what makes a single lost frame cost one frame instead of the rest of the
-	# sentence.
-	var predictor := bytes.decode_s16(0)
-	var index := clampi(bytes.decode_u8(2), 0, STEP_TABLE.size() - 1)
-
-	var byte_at := 4
-	var take_high := false
-	var current := 0
-
-	for i in range(sample_count):
-		var code := 0
-
-		if take_high:
-			code = (current >> 4) & 0x0F
-			take_high = false
-		elif byte_at < bytes.size():
-			current = bytes.decode_u8(byte_at)
-			byte_at += 1
-			code = current & 0x0F
-			take_high = true
-		else:
-			# Ran out of payload. Hold the predictor rather than jumping to zero, which
-			# is a step edge and audible as a click.
-			out[i] = float(predictor) / SCALE
-			continue
-
-		var step := STEP_TABLE[index]
-		var delta := step >> 3
-		if (code & 4) != 0:
-			delta += step
-		if (code & 2) != 0:
-			delta += step >> 1
-		if (code & 1) != 0:
-			delta += step >> 2
-
-		if (code & 8) != 0:
-			predictor -= delta
-		else:
-			predictor += delta
-
-		predictor = clampi(predictor, -32768, 32767)
-		index = clampi(index + INDEX_TABLE[code], 0, STEP_TABLE.size() - 1)
-
-		out[i] = float(predictor) / SCALE
-
-	_predictor = predictor
-	_index = index
-
-	return out
+	if _native == null:
+		return silence(sample_count)
+	return _native.call(&"adpcm_decode", bytes, sample_count)  # perf-lint: allow dynamic_call optional native class, one call a frame

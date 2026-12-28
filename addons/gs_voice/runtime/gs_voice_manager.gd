@@ -614,16 +614,9 @@ func _ensure_speaker(speaker: int, codec_id: StringName) -> Dictionary:
 
 
 func _loud(frame: PackedFloat32Array, gain: float) -> PackedFloat32Array:
-	if _native != null:
-		return _native.call(&"scaled", frame, gain)  # perf-lint: allow dynamic_call optional native class, one call a frame
-	return _scaled(frame, gain)
-
-
-static func _scaled(frame: PackedFloat32Array, gain: float) -> PackedFloat32Array:
-	var out := frame.duplicate()
-	for i in range(out.size()):
-		out[i] *= gain
-	return out
+	if _native == null:
+		return frame
+	return _native.call(&"scaled", frame, gain)  # perf-lint: allow dynamic_call optional native class, one call a frame
 
 
 func _destroy_speaker(speaker: int) -> void:

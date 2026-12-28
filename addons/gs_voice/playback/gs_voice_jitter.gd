@@ -153,28 +153,12 @@ func pop() -> PackedFloat32Array:
 ##
 ## The previous frame faded out: silence is a step edge that clicks, repeating it buzzes.
 func _conceal() -> PackedFloat32Array:
-	if _native != null:
-		# Silence replaces a short last frame here too, and fading silence is silence.
-		_last_frame = _native.call(&"conceal", _last_frame, frame_samples)  # perf-lint: allow dynamic_call optional native class, one call a frame
-		return _last_frame
-
-	var out := PackedFloat32Array()
-	out.resize(frame_samples)
-
-	if _last_frame.size() < frame_samples:
-		for i in range(frame_samples):
-			out[i] = 0.0
-		return out
-
-	for i in range(frame_samples):
-		var fade := 1.0 - (float(i) / float(frame_samples))
-		out[i] = _last_frame[i] * fade * 0.6
-
-	# So a second consecutive loss fades from the already-faded copy and reaches silence
-	# rather than holding a tone.
-	_last_frame = out
-
-	return out
+	if _native == null:
+		return GSVoiceCodec.silence(frame_samples)
+	# A second loss in a row fades from the already-faded copy, so it reaches silence rather
+	# than holding a tone. A last frame that is too short counts as silence.
+	_last_frame = _native.call(&"conceal", _last_frame, frame_samples)  # perf-lint: allow dynamic_call optional native class, one call a frame
+	return _last_frame
 
 
 func reset() -> void:

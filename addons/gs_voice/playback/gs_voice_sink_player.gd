@@ -124,21 +124,12 @@ func write_frame(frame: PackedFloat32Array) -> void:
 	if _playback.get_frames_available() < frame.size():
 		return
 
-	if _native != null:
-		var mixed: PackedVector2Array = _native.call(&"stereo", frame, gain)  # perf-lint: allow dynamic_call optional native class, one call a frame
-		_playback.push_buffer(mixed)
+	if _native == null:
 		return
-
-	var out := PackedVector2Array()
-	out.resize(frame.size())
-
-	for i in range(frame.size()):
-		# Mono to both channels. Panning is the 3D player's business when positional,
-		# and nobody's when it is not.
-		var v := clampf(frame[i] * gain, -1.0, 1.0)
-		out[i] = Vector2(v, v)
-
-	_playback.push_buffer(out)
+	# Mono to both channels. Panning is the 3D player's business when positional, and
+	# nobody's when it is not.
+	var mixed: PackedVector2Array = _native.call(&"stereo", frame, gain)  # perf-lint: allow dynamic_call optional native class, one call a frame
+	_playback.push_buffer(mixed)
 
 
 ## Moves a positional voice to where the speaker is.

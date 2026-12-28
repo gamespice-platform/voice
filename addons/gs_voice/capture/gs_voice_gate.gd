@@ -40,10 +40,9 @@ func set_pressed(pressed: bool) -> void:
 ##
 ## [param delta_ms] is the frame duration, not wall clock: a host that stalls must not burn its hangover.
 func evaluate(samples: PackedFloat32Array, delta_ms: float) -> bool:
+	last_rms = 0.0
 	if _native != null:
 		last_rms = _native.call(&"rms", samples)  # perf-lint: allow dynamic_call optional native class, one call a frame
-	else:
-		last_rms = rms(samples)
 
 	var was_open := _open
 
@@ -85,18 +84,12 @@ func reset() -> void:
 	_spurt_start = false
 
 
-## Root mean square of a frame, which is perceived loudness.
+## Root mean square of a frame, which is perceived loudness, for a probe or a test; [method evaluate] asks its own instance.
 ##
 ## Not the peak: one click opens a peak gate and transmits the room between words.
 static func rms(samples: PackedFloat32Array) -> float:
-	if samples.is_empty():
-		return 0.0
-
-	var total := 0.0
-	for i in range(samples.size()):
-		total += samples[i] * samples[i]
-
-	return sqrt(total / float(samples.size()))
+	var native := GSVoiceNative.make()
+	return 0.0 if native == null else float(native.call(&"rms", samples))  # perf-lint: allow dynamic_call optional native class, tests and probes
 
 
 func describe() -> Dictionary:
