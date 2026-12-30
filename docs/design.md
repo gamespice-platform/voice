@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # Design
 
 Why gs-voice is shaped the way it is. The one-line rules are in [CLAUDE.md](../CLAUDE.md).
