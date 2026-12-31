@@ -1,6 +1,6 @@
 [![Voice - GameSpice addon](https://raw.githubusercontent.com/gamespice-platform/voice/main/docs/banner.png)](https://moddingcommunity.com/a/8-gs-voice)
 
-Voice chat for Godot 4: microphone capture with push-to-talk or voice activation, a pluggable codec, one jitter buffer per speaker, and routing to everybody, to a team, or to whoever is close enough. The server decides who is heard.
+Voice chat for Godot 4.7+: microphone capture with push-to-talk or voice activation, a pluggable codec, one jitter buffer per speaker, and routing to everybody, to a team, or to whoever is close enough. The server decides who is heard.
 
 A GameSpice addon under the MIT licence, built with Claude Code, with a headless suite in `examples/voice_selftest.tscn`. The games in [Zee's Games](https://zeesgames.com) are built on GameSpice addons and run on live servers, so voice routing here has carried real matches. Bug reports go to the [issue tracker](https://github.com/gamespice-platform/voice/issues).
 
@@ -10,7 +10,7 @@ STATE
 
 ## Install / Getting started
 
-1. Get [Godot 4.7](https://godotengine.org/download).
+1. Get [Godot 4.7+](https://godotengine.org/download).
 2. Either use [GameSpice Bootstrap](https://github.com/gamespice-platform/bootstrap), which clones every project and links the addons, or copy `addons/gs_voice/` and [GameSpice Core](https://github.com/gamespice-platform/core)'s `addons/gs_core/` into your project and enable gs-voice in *Project > Project Settings > Plugins*.
 3. Set `audio/driver/enable_input=true` in your project settings.
 
