@@ -142,7 +142,6 @@ var occlusion_fn: Callable = Callable()
 ## What GSSimVoiceRouter makes and logs with.
 var _registry_script: Script = GSRegistry
 var _result_script: Script = GSResult
-var _packet_script: Script = GSVoicePacket
 var _log_script: Script = GSLog
 var _native: RefCounted = ClassDB.instantiate(&"GSSimVoiceRouter") if ClassDB.class_exists(&"GSSimVoiceRouter") else null
 

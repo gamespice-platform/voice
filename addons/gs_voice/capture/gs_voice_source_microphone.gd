@@ -166,55 +166,11 @@ func is_running() -> bool:
 
 
 func has_frame(sample_count: int) -> bool:
-	if not _running or _capture == null:
-		return false
-	if _spill.size() >= sample_count:
-		return true
-	return _spill.size() + _resampled_available() >= sample_count
+	return GSSimVoiceCapture.source_has(self, sample_count)
 
 
 func read_frame(sample_count: int) -> PackedFloat32Array:
-	if not _running or _capture == null:
-		return PackedFloat32Array()
-
-	_drain()
-
-	if _spill.size() < sample_count:
-		return PackedFloat32Array()
-
-	var out := _spill.slice(0, sample_count)
-	_spill = _spill.slice(sample_count)
-
-	if _native != null and not is_equal_approx(gain, 1.0):
-		# Clamped here rather than at the codec, so a gain a player set too high is audible
-		# distortion on their own level meter instead of a surprise at the far end.
-		return _native.call(&"gained", out, gain)  # perf-lint: allow dynamic_call optional native class, one call a frame
-
-	return out
-
-
-## Pulls everything the capture has, mixes to mono and resamples to the wire rate.
-func _drain() -> void:
-	var available := _capture.get_frames_available()
-	if available <= 0:
-		return
-
-	var frames := _capture.get_buffer(available)
-	if frames.is_empty():
-		return
-
-	if _native == null:
-		return
-	var wire: PackedFloat32Array = _native.call(&"captured", frames, _mix_rate, sample_rate)  # perf-lint: allow dynamic_call optional native class, one call a frame
-	_spill.append_array(wire)
-
-
-func _resampled_available() -> int:
-	if _capture == null:
-		return 0
-	return int(
-		float(_capture.get_frames_available()) * float(sample_rate) / float(_mix_rate)
-	)
+	return GSSimVoiceCapture.source_read(self, sample_count)
 
 
 func describe() -> Dictionary:

@@ -95,71 +95,11 @@ func to_bytes() -> PackedByteArray:
 ##
 ## Every field is bounds-checked: this is attacker-controlled input and a declared sample count must not drive an allocation.
 static func from_bytes(bytes: PackedByteArray, max_samples: int = 4096) -> GSResult:
-	if bytes.size() < HEADER_BYTES:
-		return GSResult.fail(
-			GSError.CODE_INVALID,
-			"A voice packet is shorter than its header.",
-			"%d bytes" % bytes.size()
-		)
-
-	var version := bytes.decode_u8(OFFSET_VERSION)
-	if version != VERSION:
-		return GSResult.fail(
-			GSError.CODE_UNSUPPORTED,
-			"This voice packet is a format this build does not read.",
-			"got version %d, expected %d" % [version, VERSION]
-		)
-
 	var packet := GSVoicePacket.new()
-	var flags := bytes.decode_u8(OFFSET_FLAGS)
-	packet.starts_talk_spurt = (flags & FLAG_START) != 0
-	var steps := flags >> GAIN_SHIFT
-	packet.gain = 1.0 if steps == 0 else float(steps) / float(GAIN_STEPS)
-	packet.speaker = bytes.decode_u32(OFFSET_SPEAKER)
-	packet.sequence = bytes.decode_u16(OFFSET_SEQUENCE)
-	packet.sample_count = bytes.decode_u16(OFFSET_SAMPLE_COUNT)
-	packet.channel = bytes.decode_u8(OFFSET_CHANNEL)
-
-	if packet.sample_count <= 0 or packet.sample_count > max_samples:
-		# A packet claiming a million samples is either a bug or an attempt to make the
-		# receiver allocate. Refused rather than clamped: a clamp would decode it as
-		# something, and something is worse than nothing here.
-		return GSResult.fail(
-			GSError.CODE_INVALID,
-			"A voice packet declares an unreasonable frame length.",
-			"%d samples, limit %d" % [packet.sample_count, max_samples]
-		)
-
-	var codec_index := bytes.decode_u8(OFFSET_CODEC)
-	var at := HEADER_BYTES
-
-	if codec_index == CODEC_EXTENDED:
-		if bytes.size() < at + 1:
-			return GSResult.fail(
-				GSError.CODE_INVALID, "A voice packet's codec name is truncated."
-			)
-		var name_length := bytes.decode_u8(at)
-		at += 1
-		if bytes.size() < at + name_length:
-			return GSResult.fail(
-				GSError.CODE_INVALID, "A voice packet's codec name is truncated."
-			)
-		packet.codec_id = StringName(
-			bytes.slice(at, at + name_length).get_string_from_utf8()
-		)
-		at += name_length
-	elif codec_index < CODEC_IDS.size():
-		packet.codec_id = StringName(CODEC_IDS[codec_index])
-	else:
-		return GSResult.fail(
-			GSError.CODE_INVALID,
-			"A voice packet names a codec slot that does not exist.",
-			"slot %d" % codec_index
-		)
-
-	packet.payload = bytes.slice(at)
-
-	return GSResult.success(packet)
+	var refused: Array = GSSimVoiceCapture.parse(packet, bytes, max_samples)
+	if refused.is_empty():
+		return GSResult.success(packet)
+	return GSResult.fail(refused[0], refused[1], refused[2])
 
 
 ## Distance from [param earlier] to this packet's sequence, accounting for the 16-bit wrap.

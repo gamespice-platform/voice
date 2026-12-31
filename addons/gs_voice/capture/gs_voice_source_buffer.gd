@@ -36,21 +36,11 @@ func write(samples: PackedFloat32Array) -> void:
 
 
 func has_frame(sample_count: int) -> bool:
-	if _pending.size() >= sample_count:
-		return true
-	return loop and not _loop_source.is_empty()
+	return GSSimVoiceCapture.source_has(self, sample_count)
 
 
 func read_frame(sample_count: int) -> PackedFloat32Array:
-	if loop and _pending.size() < sample_count and not _loop_source.is_empty():
-		_pending.append_array(_loop_source)
-
-	if _pending.size() < sample_count:
-		return PackedFloat32Array()
-
-	var out := _pending.slice(0, sample_count)
-	_pending = _pending.slice(sample_count)
-	return out
+	return GSSimVoiceCapture.source_read(self, sample_count)
 
 
 func available() -> int:

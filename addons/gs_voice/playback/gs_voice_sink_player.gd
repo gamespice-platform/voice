@@ -115,27 +115,12 @@ func can_accept(sample_count: int) -> bool:
 
 
 func write_frame(frame: PackedFloat32Array) -> void:
-	if not _running or _playback == null:
-		return
-
-	# Checked rather than assumed. push_buffer drops what it cannot take and says
-	# nothing, so a caller that skipped this would lose audio at exactly the moment the
-	# machine is busiest, which is when it is hardest to notice.
-	if _playback.get_frames_available() < frame.size():
-		return
-
-	if _native == null:
-		return
-	# Mono to both channels. Panning is the 3D player's business when positional, and
-	# nobody's when it is not.
-	var mixed: PackedVector2Array = _native.call(&"stereo", frame, gain)  # perf-lint: allow dynamic_call optional native class, one call a frame
-	_playback.push_buffer(mixed)
+	GSSimVoiceCapture.sink_write(self, frame)
 
 
 ## Moves a positional voice to where the speaker is.
 func set_position(position: Vector3) -> void:
-	if _player is AudioStreamPlayer3D:
-		(_player as AudioStreamPlayer3D).global_position = position
+	GSSimVoiceCapture.sink_place(self, position)
 
 
 func describe() -> Dictionary:

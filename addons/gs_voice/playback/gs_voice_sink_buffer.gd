@@ -31,11 +31,7 @@ func can_accept(_sample_count: int) -> bool:
 
 
 func write_frame(frame: PackedFloat32Array) -> void:
-	samples.append_array(frame)
-	frames_written += 1
-
-	if max_samples > 0 and samples.size() > max_samples:
-		samples = samples.slice(samples.size() - max_samples)
+	GSSimVoiceCapture.sink_write(self, frame)
 
 
 func clear() -> void:
