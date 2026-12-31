@@ -1,6 +1,6 @@
 @tool
 class_name GSVoiceManager
-extends Node
+extends GSSimVoiceManager
 
 ## The node a game adds: captures, encodes, sends, receives, decodes and plays (usage in docs/design.md).
 ##
@@ -251,16 +251,6 @@ func stop_capture() -> void:
 	GSLog.info(CHANNEL, "capture stopped")
 
 
-func is_capturing() -> bool:
-	return _capturing
-
-
-## Sets the push-to-talk key state.
-func set_talking(pressed: bool) -> void:
-	if gate != null:
-		gate.set_pressed(pressed and server_enabled)
-
-
 ## The talk key, held or not, once a frame: what a client calls instead of [method set_talking] and [method start_capture].
 ##
 ## The first press is the consent and opens the microphone (also the user gesture a browser wants; in open-mic mode it stays open). Returns the failure to start, once, for the host to show.
@@ -407,130 +397,8 @@ static func is_talk_held() -> bool:
 	return Input.is_physical_key_pressed(DEFAULT_TALK_KEY)
 
 
-func is_talking() -> bool:
-	return gate != null and gate.is_open()
-
-
-## Current input level, 0..1, for a microphone meter.
-func input_level() -> float:
-	return gate.last_rms if gate != null else 0.0
-
-
-func _process(delta: float) -> void:
-	if Engine.is_editor_hint():
-		return
-
-	_pump_capture(delta)
-	_pump_playback(delta)
-
-
-## Reads whole frames out of the source and sends the ones the gate lets through.
-##
-## A loop, not one frame a tick: a hitch leaves several waiting and dropping them is an audible gap.
-func _pump_capture(_delta: float) -> void:
-	if not _capturing or source == null or not source.is_running():
-		return
-
-	# Gate, encode and packet for every waiting frame, in Rust.
-	if _capture != null:
-		_capture.call(&"pump", self)  # perf-lint: allow dynamic_call optional native class, once a frame
-
-
-
-## Takes one packet from the server; returns whether it was accepted, so a host on a shared channel knows whether to keep looking for a handler.
-func receive(bytes: PackedByteArray) -> bool:
-	var parsed := GSVoicePacket.from_bytes(bytes, config.frame_samples() * 4)
-
-	if not parsed.ok:
-		GSLog.debug(CHANNEL, "dropping a malformed voice packet", {
-			"why": parsed.error.message
-		})
-		return false
-
-	var packet: GSVoicePacket = parsed.value
-
-	frames_received += 1
-	bytes_received += bytes.size()
-
-	if not server_enabled:
-		return true
-
-	# The listener's own preference, applied before any work is done. Decoding audio
-	# nobody will hear is the one cost a local mute exists to avoid.
-	if local_mutes.has(packet.speaker) or is_gagged(packet.speaker):
-		return true
-
-	var speaker := _ensure_speaker(packet.speaker, packet.codec_id)
-
-	if speaker.is_empty():
-		return false
-
-	# The server's loudness for this listener. Held per speaker and applied when the frame
-	# plays, so frames already queued in the jitter buffer keep playing at the gain they
-	# were sent with rather than the one of the latest packet; one frame of lag at 20 ms.
-	speaker["gain"] = packet.gain
-
-	(speaker["jitter"] as GSVoiceJitter).push(packet)
-	return true
-
-
-## Stops playing a speaker on this machine only.
-func set_local_mute(speaker: int, muted: bool) -> void:
-	if muted:
-		local_mutes[speaker] = true
-		# Dropped rather than left to drain, so a mute takes effect on the word being
-		# spoken rather than a jitter buffer later.
-		if _speakers.has(speaker):
-			(_speakers[speaker]["jitter"] as GSVoiceJitter).reset()
-	else:
-		local_mutes.erase(speaker)
-
-
-## Stops (or resumes) hearing a speaker, on this machine only. See [member gagged].
-func set_gag(speaker: int, on: bool) -> void:
-	if on:
-		gagged[speaker] = true
-		ungagged.erase(speaker)
-		if _speakers.has(speaker):
-			(_speakers[speaker]["jitter"] as GSVoiceJitter).reset()
-	else:
-		gagged.erase(speaker)
-		ungagged[speaker] = true
-
-
-func is_gagged(speaker: int) -> bool:
-	return gagged.has(speaker) or (gag_default and not ungagged.has(speaker))
-
-
-func is_locally_muted(speaker: int) -> bool:
-	return local_mutes.has(speaker)
-
-
-## Moves a positional speaker to where that player is.
-func set_speaker_position(speaker: int, position: Vector3) -> void:
-	if not _speakers.has(speaker):
-		return
-	var sink: GSVoiceSink = _speakers[speaker]["sink"]
-	if sink is GSVoiceSinkPlayer:
-		(sink as GSVoiceSinkPlayer).set_position(position)
-
-
-## Speakers currently making sound.
-func active_speakers() -> PackedInt64Array:
-	var out := PackedInt64Array()
-	for key in _speakers.keys():
-		if bool(_speakers[key]["speaking"]):
-			out.append(int(key))
-	return out
-
-
 func forget_speaker(speaker: int) -> void:
 	_destroy_speaker(speaker)
-
-
-# native-twin: GSSimVoicePlayback.ensure_speaker
-func _ensure_speaker(speaker: int, codec_id: StringName) -> Dictionary:
-	return _playback.ensure_speaker(self, speaker, codec_id) if _playback != null else _no_speaker
 
 
 func _destroy_speaker(speaker: int) -> void:
@@ -544,18 +412,6 @@ func _destroy_speaker(speaker: int) -> void:
 		speaker_changed.emit(speaker, false)
 
 	_speakers.erase(speaker)
-
-
-## Hands one frame per speaker to their sink, at the rate the frames represent.
-##
-## Driven by an accumulator, not the frame rate: a 144 Hz client would drain a 50 frames-a-second stream three times too fast and stutter.
-func _pump_playback(delta: float) -> void:
-	if _playback == null or _speakers.is_empty():
-		return
-
-	var positions := speaker_position_fn if positional_playback else Callable()
-	for change: Array in _playback.call(&"pump", _speakers, positions, delta, float(config.frame_ms)):  # perf-lint: allow dynamic_call optional native class, one call a tick
-		speaker_changed.emit(int(change[0]), bool(change[1]))
 
 
 func describe() -> Dictionary:
