@@ -199,7 +199,7 @@ func _test_router() -> void:
 func _router_all_and_team(router: GSVoiceRouter, delivered: Array[Dictionary], make: Callable) -> void:
 	# ALL reaches everybody except the speaker. Hearing yourself at a round trip's delay
 	# is the single most disorienting thing a voice system can do.
-	var relayed := router.relay(1, make.call(GSVoiceRouter.Channel.ALL, 1))
+	var relayed: GSResult = router.relay(1, make.call(GSVoiceRouter.Channel.ALL, 1))
 	_check(relayed.ok, "an ordinary packet relays", str(relayed.error))
 	_check(delivered.size() == 3, "to everyone but the speaker (%d)" % delivered.size())
 
@@ -286,7 +286,7 @@ func _router_mute(router: GSVoiceRouter, delivered: Array[Dictionary], make: Cal
 	# Muting, on the server, where it cannot be ignored by the person being muted.
 	delivered.clear()
 	router.set_muted(1, true)
-	var muted_result := router.relay(1, make.call(GSVoiceRouter.Channel.ALL, 1))
+	var muted_result: GSResult = router.relay(1, make.call(GSVoiceRouter.Channel.ALL, 1))
 	_check(delivered.is_empty(), "a muted speaker reaches nobody")
 	_check(
 		muted_result.ok,
@@ -428,7 +428,7 @@ func _switch_channels(router: GSVoiceRouter, delivered: Array[int], bytes: Packe
 	# was read, this reached all three and every team game was everybody's.
 	router.default_channel = GSVoiceRouter.Channel.TEAM
 	router.team_fn = func(peer: int) -> int: return 0 if peer <= 2 else 1
-	var _r := router.relay(1, bytes)
+	var _r: GSResult = router.relay(1, bytes)
 	_check(delivered == [2], "the game's channel wins over the one the packet names (%s)" % str(delivered),
 		"a rule the client writes the field for is not a rule")
 
@@ -443,7 +443,7 @@ func _switch_channels(router: GSVoiceRouter, delivered: Array[int], bytes: Packe
 	router.default_channel = GSVoiceRouter.Channel.ALL
 	delivered.clear()
 	router.enabled = false
-	var off := router.relay(1, bytes)
+	var off: GSResult = router.relay(1, bytes)
 	_check(delivered.is_empty(), "with voice off nothing is relayed (%d)" % delivered.size())
 	_check(off.ok and int(off.value) == 0 and router.refused_disabled == 1,
 		"and the speaker is not told, but it is counted (%d)" % router.refused_disabled)
@@ -473,7 +473,7 @@ func _switch_cvars(
 	_check(enable != null and enable.value == "1" and enable.high == 1.0, "sv_voice_enable defaults to 1, range 0..1")
 	enable.set_string("0")
 	delivered.clear()
-	var _r := router.relay(1, bytes)
+	var _r: GSResult = router.relay(1, bytes)
 	_check(not router.enabled and delivered.is_empty(), "sv_voice_enable 0 turns relaying off")
 	enable.set_string("1")
 	_r = router.relay(1, bytes)
@@ -520,7 +520,7 @@ func _switch_client(config: GSVoiceConfig, packet: GSVoicePacket) -> GSVoiceMana
 	var mic := GSVoiceSourceBuffer.new()
 	mic.sample_rate = config.sample_rate
 	listener.source = mic
-	var _t := listener.update_talk(true)
+	var _t: GSResult = listener.update_talk(true)
 	_check(not listener.is_capturing(), "with voice off the talk key opens no microphone")
 	_t = listener.update_talk(false)
 

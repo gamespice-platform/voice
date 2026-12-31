@@ -85,7 +85,7 @@ func _process(delta: float) -> bool:
 		var ws: WebSocketPeer = _peers[id]
 		ws.poll()
 		while ws.get_available_packet_count() > 0:
-			var _r := _router.relay(int(id), ws.get_packet())
+			var _r: GSResult = _router.relay(int(id), ws.get_packet())
 
 	_bot_ws.poll()
 	while _bot_ws.get_available_packet_count() > 0:
@@ -94,11 +94,11 @@ func _process(delta: float) -> bool:
 	# The bot talks continuously, at real time: delta's worth of tone a frame.
 	if _bot_ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		if not _bot_talker.is_capturing():
-			var _t := _bot_talker.update_talk(true)
+			var _t: GSResult = _bot_talker.update_talk(true)
 		var n := int(delta * float(_bot_mic.sample_rate))
 		if n > 0:
 			_bot_mic.write(GSVoiceSourceBuffer.tone(300.0, float(n) / float(_bot_mic.sample_rate), _bot_mic.sample_rate, 0.4))
-		var _h := _bot_talker.update_talk(true)
+		var _h: GSResult = _bot_talker.update_talk(true)
 
 	var now := Time.get_ticks_msec()
 	if now - _last >= 1000:

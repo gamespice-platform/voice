@@ -102,7 +102,7 @@ func _run() -> void:
 		return Tee.new(player, heard)
 	await get_tree().process_frame
 
-	var pressed := talker.update_talk(true)
+	var pressed: GSResult = talker.update_talk(true)
 	_check(pressed.ok, "the talk key opens the capture path (%s)" % ("ok" if pressed.ok else str(pressed.error)))
 
 	var started := Time.get_ticks_msec()
@@ -114,7 +114,7 @@ func _run() -> void:
 			var ws: WebSocketPeer = by_id[id]
 			ws.poll()
 			while ws.get_available_packet_count() > 0:
-				var _r := router.relay(int(id), ws.get_packet())
+				var _r: GSResult = router.relay(int(id), ws.get_packet())
 		while clients[1].get_available_packet_count() > 0:
 			var _p := listener.receive(clients[1].get_packet())
 		while clients[0].get_available_packet_count() > 0:
@@ -124,7 +124,7 @@ func _run() -> void:
 				playing_seen = true
 		await get_tree().process_frame
 
-	var _t := talker.update_talk(false)
+	var _t: GSResult = talker.update_talk(false)
 	var seconds := SECONDS
 	_check(talker.frames_captured > int(seconds * 25.0), "the capture bus delivered audio in real time (%d frames in %.0f s)" % [talker.frames_captured, seconds])
 	_check(talker.frames_sent > int(seconds * 25.0), "and the gate sent it (%d frames)" % talker.frames_sent)

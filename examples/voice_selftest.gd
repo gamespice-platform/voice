@@ -90,13 +90,13 @@ func _test_talk_key_opens_the_microphone() -> void:
 		"nothing is captured before the key is pressed",
 		"a browser asks for the microphone the moment a page opens it")
 
-	var pressed := talker.update_talk(true)
+	var pressed: GSResult = talker.update_talk(true)
 	_check(pressed.ok and talker.is_capturing(), "the first press opens it")
 	for _i in range(10):
 		await get_tree().process_frame
 	_check(sent.size() > 0, "and speech goes out while it is held (%d frames)" % sent.size())
 
-	var _t := talker.update_talk(false)
+	var _t: GSResult = talker.update_talk(false)
 	for _i in range(3):
 		await get_tree().process_frame
 	var before := sent.size()
@@ -119,8 +119,8 @@ func _test_talk_key_opens_the_microphone() -> void:
 	nothing.register_service = false
 	add_child(nothing)
 	await get_tree().process_frame
-	var first := nothing.update_talk(true)
-	var second := nothing.update_talk(true)
+	var first: GSResult = nothing.update_talk(true)
+	var second: GSResult = nothing.update_talk(true)
 	_check(not first.ok and second.ok and not nothing.is_capturing(),
 		"no microphone: the first frame of a press says why, the rest of it is quiet",
 		str(first.error) if not first.ok else "first press succeeded")
@@ -239,7 +239,7 @@ func _test_over_a_real_socket() -> void:
 				var ws: WebSocketPeer = server_peers[id]
 				ws.poll()
 				while ws.get_available_packet_count() > 0:
-					var _r := router.relay(int(id), ws.get_packet())
+					var _r: GSResult = router.relay(int(id), ws.get_packet())
 			clients[1].poll()
 			while clients[1].get_available_packet_count() > 0:
 				var _p := listener.receive(clients[1].get_packet())
@@ -247,7 +247,7 @@ func _test_over_a_real_socket() -> void:
 				var _drop := clients[0].get_packet()
 			await get_tree().process_frame
 
-	var _t := talker.update_talk(true)
+	var _t: GSResult = talker.update_talk(true)
 	await pump.call(40)
 
 	_check(talker.frames_sent > 10, "the talker sends frames (%d)" % talker.frames_sent)
@@ -366,7 +366,7 @@ func _test_proximity_two_clients() -> void:
 	talker.send_fn = func(bytes: PackedByteArray) -> void:
 		if first_frame.is_empty():
 			first_frame.append(bytes)
-		var _r := router.relay(talker_id, bytes)
+		var _r: GSResult = router.relay(talker_id, bytes)
 	add_child(talker)
 	await get_tree().process_frame
 
@@ -399,7 +399,7 @@ func _test_proximity_two_clients() -> void:
 		if peer == 333:
 			got.append((GSVoicePacket.from_bytes(bytes).value as GSVoicePacket).gain)
 	var frame: PackedByteArray = first_frame[0]
-	var _r := router.relay(talker_id, frame)
+	var _r: GSResult = router.relay(talker_id, frame)
 	_check(got.size() == 1 and absf(got[0] - 0.263) < 0.02, "30 m gets 0.263 (%s)" % str(got))
 	_check(router.set_cvar("sv_voice_proximity_range", "900") and router.proximity_range == 900.0 and router.set_cvar("sv_voice_proximity_range", "100"), "sv_voice_proximity_range applies, 900 (a 2D game's pixels) included")
 	_check(router.set_cvar("sv_voice_proximity_min", "10"), "sv_voice_proximity_min applies")

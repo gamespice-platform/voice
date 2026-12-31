@@ -54,7 +54,7 @@ func _process(_delta: float) -> void:
 	while _ws.get_available_packet_count() > 0:
 		var _p := _listener.receive(_ws.get_packet())
 
-	var pressed := _talker.update_talk(GSVoiceManager.is_talk_held())
+	var pressed: GSResult = _talker.update_talk(GSVoiceManager.is_talk_held())
 	if not pressed.ok:
 		_press_error = pressed.error.message
 
