@@ -1,6 +1,6 @@
 @tool
 class_name GSVoiceLookMute
-extends Node
+extends GSSimVoiceLookMute
 
 ## Look at a player and press a key to stop hearing them: tap gags (voice), double-tap mutes (voice and chat via [member chat_mute_fn]).
 ##
@@ -81,82 +81,6 @@ static func ensure_actions() -> void:
 		var key := InputEventKey.new()
 		key.physical_keycode = pair[1]
 		InputMap.action_add_event(pair[0], key)
-
-
-func _unhandled_input(event: InputEvent) -> void:
-	if Engine.is_editor_hint():
-		return
-	if event.is_action_pressed(gag_action, false, true):
-		tap(Time.get_ticks_msec(), false)
-	elif separate_keys and event.is_action_pressed(mute_action, false, true):
-		tap(Time.get_ticks_msec(), true)
-
-
-## One key press at [param now_ms], on whoever [member target_fn] names. [param is_mute_key]
-## is the dedicated mute key of [member separate_keys]. Public so a test or a controller
-## binding drives it without synthesising events.
-func tap(now_ms: int, is_mute_key: bool = false) -> void:
-	if not target_fn.is_valid():
-		return
-	var target := int(target_fn.call())
-	if target <= 0:
-		_last_target = 0
-		return
-
-	if is_mute_key:
-		if mute_allowed:
-			set_muted(target, not muted.has(target))
-		return
-
-	var is_second := separate_keys == false and target == _last_target \
-		and now_ms - _last_tap_ms <= double_tap_ms and _armed
-
-	_last_target = target
-	_last_tap_ms = now_ms
-
-	if is_second and mute_allowed:
-		# Back out the gag the first tap made, then mute. A muted speaker is silent anyway.
-		if _last_tap_gagged_it:
-			set_gag(target, not is_gagged(target))
-		set_muted(target, not muted.has(target))
-		_armed = false
-		_last_tap_gagged_it = false
-		return
-
-	_armed = true
-	_last_tap_gagged_it = gag_allowed
-	if gag_allowed:
-		set_gag(target, not is_gagged(target))
-
-
-func is_gagged(speaker: int) -> bool:
-	return manager != null and manager.is_gagged(speaker)
-
-
-func is_muted(speaker: int) -> bool:
-	return muted.has(speaker)
-
-
-func set_gag(speaker: int, on: bool) -> void:
-	GSLog.debug(CHANNEL, "gag", {"speaker": speaker, "on": on})
-	if manager != null:
-		manager.set_gag(speaker, on)
-	gag_changed.emit(speaker, on)
-
-
-## Voice and chat. Voice goes through the manager's [member GSVoiceManager.local_mutes],
-## which is what `sm` uses too, so the two features agree on who is muted.
-func set_muted(speaker: int, on: bool) -> void:
-	GSLog.debug(CHANNEL, "mute", {"speaker": speaker, "on": on})
-	if on:
-		muted[speaker] = true
-	else:
-		muted.erase(speaker)
-	if manager != null:
-		manager.set_local_mute(speaker, on)
-	if chat_mute_fn.is_valid():
-		chat_mute_fn.call(speaker, on)
-	mute_changed.emit(speaker, on)
 
 
 ## Picks the peer nearest the view axis inside [param max_angle_deg] and [param max_distance]; 0 for nobody.

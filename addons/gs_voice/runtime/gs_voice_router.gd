@@ -1,6 +1,6 @@
 @tool
 class_name GSVoiceRouter
-extends Node
+extends GSSimVoiceRelayNode
 
 ## The server's half: who is allowed to talk, and who hears them. Every decision is made here, because a client cannot be trusted to mute another.
 ##
@@ -140,6 +140,7 @@ var occlusion_fn: Callable = Callable()
 
 ## GameSpice Sim's [code]GSSimVoiceRouter[/code]; null without the library, and nobody hears anything.
 ## What GSSimVoiceRouter makes and logs with.
+var _registry_script: Script = GSRegistry
 var _result_script: Script = GSResult
 var _packet_script: Script = GSVoicePacket
 var _log_script: Script = GSLog
@@ -200,28 +201,6 @@ func set_muted(speaker: int, muted: bool) -> void:
 		_muted[speaker] = true
 	else:
 		_muted.erase(speaker)
-
-
-## Whether a speaker may be heard.
-##
-## Asks the registered mute source first, then the local set.
-func is_muted(speaker: int) -> bool:
-	var source := GSRegistry.get_service(MUTE_SERVICE)
-
-	if source != null and source.has_method("is_voice_muted"):
-		return bool(source.call("is_voice_muted", speaker))
-
-	return _muted.has(speaker)
-
-
-
-## Takes a packet from [param from_peer] and relays it to whoever should hear it.
-##
-## [param from_peer] is the transport's sender, never the packet's claim. Returns the listener count, or a failure.
-# native-twin: GSSimVoiceRouter.relay_packet
-func relay(from_peer: int, bytes: PackedByteArray) -> GSResult:
-	# Parse, stamp, mute, rate, sequence, delivery, counters and signals are one native call a packet.
-	return _native.relay_packet(self, from_peer, bytes) if _native != null else GSResult.success(0)
 
 
 ## The cvars [method bind_cvars] registers, as data, for a host that registers them its own way.

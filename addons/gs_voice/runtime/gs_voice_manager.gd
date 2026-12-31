@@ -130,6 +130,7 @@ var _registered_name: StringName = &""
 var _speakers: Dictionary = {}
 ## GameSpice Sim's [code]GSSimVoicePlayback[/code], null without the library.
 ## What GSSimVoicePlayback makes a speaker from, and what it returns for none.
+var _result_script: Script = GSResult
 var _codec_script: Script = GSVoiceCodec
 var _jitter_script: Script = GSVoiceJitter
 var _sink_player_script: Script = GSVoiceSinkPlayer
@@ -249,30 +250,6 @@ func stop_capture() -> void:
 		talking_changed.emit(false)
 
 	GSLog.info(CHANNEL, "capture stopped")
-
-
-## The talk key, held or not, once a frame: what a client calls instead of [method set_talking] and [method start_capture].
-##
-## The first press is the consent and opens the microphone (also the user gesture a browser wants; in open-mic mode it stays open). Returns the failure to start, once, for the host to show.
-func update_talk(held: bool) -> GSResult:
-	if not server_enabled:
-		if is_talking():
-			set_talking(false)
-		return GSResult.success(false)
-
-	if held and not _capturing and not _capture_refused:
-		var started := start_capture()
-		if not started.ok:
-			# Once per press, not once per frame: a machine with no microphone holding V
-			# would otherwise log fifty lines a second.
-			_capture_refused = true
-			return started
-
-	if not held:
-		_capture_refused = false
-
-	set_talking(held)
-	return GSResult.success(held)
 
 
 ## Switches between push to talk and an open microphone. The microphone itself still opens
