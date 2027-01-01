@@ -85,6 +85,7 @@ static func ensure_actions() -> void:
 
 ## Picks the peer nearest the view axis inside [param max_angle_deg] and [param max_distance]; 0 for nobody.
 ## [param positions] is peer -> Vector3 (excluding the viewer). A physics game can assign its own ray to [member target_fn].
+# hot-script: rules runs when its definition is built or on an event. Per-tick work here: WRITE IT IN RUST.
 static func pick_by_angle(
 		eye: Transform3D, positions: Dictionary, max_distance: float = 30.0, max_angle_deg: float = 6.0
 ) -> int:

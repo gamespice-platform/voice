@@ -57,6 +57,7 @@ func describe() -> Dictionary:
 
 
 ## A sine wave, the one signal whose codec round-trip error can be measured.
+# hot-script: rules runs when its definition is built or on an event. Per-tick work here: WRITE IT IN RUST.
 static func tone(
 	frequency: float, seconds: float, rate: int, amplitude: float = 0.5
 ) -> PackedFloat32Array:
@@ -73,6 +74,7 @@ static func tone(
 ## Deterministic noise for a codec's worst case.
 ##
 ## Seeded, so a codec test never fails one run in fifty.
+# hot-script: rules runs when its definition is built or on an event. Per-tick work here: WRITE IT IN RUST.
 static func noise(
 	seconds: float, rate: int, amplitude: float = 0.5, seed_value: int = 12345
 ) -> PackedFloat32Array:
