@@ -542,7 +542,7 @@ func _test_look_mute() -> void:
 	press.pressed = true
 	look.separate_keys = false
 	target[0] = 30
-	look._unhandled_input(press)
+	look.get_viewport().push_input(press, true)
 	_check(look.is_gagged(30), "a rebound gag key gags")
 	InputMap.action_erase_events(GSVoiceLookMute.GAG_ACTION)
 	var home := InputEventKey.new()
