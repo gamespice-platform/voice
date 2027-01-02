@@ -105,7 +105,7 @@ signal speech_relayed(speaker: int, listeners: int)
 @export_group("Limits")
 
 ## Bytes per second one speaker may put on the wire. 0 disables the limit.
-@export_range(0, 65536, 256, "or_greater") var max_bytes_per_second: int = 4096
+@export_range(0, 65536, 256, "or_greater") var max_bytes_per_second: int = 16384
 
 ## Seconds the rate window covers.
 ##

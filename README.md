@@ -56,7 +56,7 @@ cp -r voice/addons/gs_voice your-project/addons/   # then enable the plugin; cop
 | `jitter_ms` | 60 | Playback delay used to smooth out network jitter. |
 | `jitter_max_ms` | 400 | Most the jitter buffer may grow. |
 | `proximity_range` | 40 | Metres, in proximity mode. |
-| `max_bytes_per_second` | 4096 | Per speaker, on the relay. 0 = unlimited. |
+| `max_bytes_per_second` | 16384 | Per speaker, on the relay; one 24 kHz ADPCM voice is 12800. 0 = unlimited. |
 
 ## Where a game plugs in
 

@@ -75,7 +75,7 @@ var sample_rate: int = 24000
 ## Bytes per second one speaker may send before the server stops relaying.
 ##
 ## Stops voice being an amplifier (one speaker costs the server rate times player count). Enforced on the server; a client's own limit is not a limit.
-@export_range(0, 65536, 256, "or_greater") var max_bytes_per_second: int = 4096
+@export_range(0, 65536, 256, "or_greater") var max_bytes_per_second: int = 16384
 
 
 func env_prefix() -> String:
