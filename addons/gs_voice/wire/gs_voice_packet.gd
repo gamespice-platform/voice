@@ -96,7 +96,7 @@ func to_bytes() -> PackedByteArray:
 ## Every field is bounds-checked: this is attacker-controlled input and a declared sample count must not drive an allocation.
 static func from_bytes(bytes: PackedByteArray, max_samples: int = 4096) -> GSResult:
 	var packet := GSVoicePacket.new()
-	var refused: Array = GSSimVoiceCapture.parse(packet, bytes, max_samples)
+	var refused: PackedStringArray = GSSimVoiceCapture.parse(packet, bytes, max_samples)
 	if refused.is_empty():
 		return GSResult.success(packet)
 	return GSResult.fail(refused[0], refused[1], refused[2])
