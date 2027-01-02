@@ -189,6 +189,7 @@ func _test_router() -> void:
 	_router_mute(router, delivered, make)
 	var limited: GSVoiceRouter = await _router_rate_limit(config, make)
 	_router_malformed(router)
+	await _router_shipped_budget()
 
 	router.queue_free()
 	limited.queue_free()
@@ -330,6 +331,44 @@ func _router_rate_limit(config: GSVoiceConfig, make: Callable) -> GSVoiceRouter:
 	)
 	_check(limited.refused_rate == refused, "and the refusals are counted")
 	return limited
+
+
+## The shipped limit against what an honest speaker sends: a second of frames, plus a fifth
+## for frames the network bunches together.
+func _router_shipped_budget() -> void:
+	var codec := GSVoiceCodec.instance_for(&"adpcm")
+
+	for rate: int in [16000, 24000]:
+		var config := GSVoiceConfig.new()
+		config.sample_rate = rate
+		var router := GSVoiceRouter.new()
+		router.name = "Budget%d" % rate
+		router.config = config
+		add_child(router)
+		await get_tree().process_frame
+		for peer in [1, 2]:
+			router.add_peer(peer)
+		router.send_fn = func(_peer: int, _bytes: PackedByteArray) -> void: pass
+
+		var packet := GSVoicePacket.new()
+		packet.speaker = 1
+		packet.sample_count = config.frame_samples()
+		packet.channel = GSVoiceRouter.Channel.ALL
+		packet.codec_id = &"adpcm"
+		packet.payload = codec.encode(GSVoiceSourceBuffer.tone(300.0, 0.02, rate, 0.4))
+
+		var frames := int(ceil(1000.0 / config.frame_ms * 1.2))
+		var accepted := 0
+		for i in range(frames):
+			packet.sequence = i
+			if router.relay(1, packet.to_bytes()).ok:
+				accepted += 1
+
+		_check(
+			accepted == frames and config.max_bytes_per_second == router.max_bytes_per_second,
+			"the shipped limit carries %d Hz voice (%d of %d frames)" % [rate, accepted, frames]
+		)
+		router.queue_free()
 
 
 func _router_malformed(router: GSVoiceRouter) -> void:

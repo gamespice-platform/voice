@@ -4,7 +4,7 @@ extends "res://examples/voice_selftest_mid.gd"
 ##
 ## Run: godot --headless --path . res://examples/voice_selftest.tscn. [GSVoiceSourceBuffer] and [GSVoiceSinkBuffer] stand in for the devices, so the gate, codec, wire, router and jitter buffer run the code a player runs. The device layer is the gap (last section).
 
-const CHECKS := 196
+const CHECKS := 198
 
 
 
